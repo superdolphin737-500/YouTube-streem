@@ -56,11 +56,13 @@ async function resolveUploads(entry, key) {
 }
 
 // 歌枠・歌ってみた系のタイトル判定（ページと通知で同じ正規表現を使う）
-const SONG_RE = /歌枠|歌ってみた|歌みた|うたってみた|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|cover|covered|【歌】|\[歌\]|弾き語り|歌唱/i;
+const SONG_RE = /歌枠|歌ってみた|歌みた|うたってみた|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|cover|covered|【歌】|\[歌\]|弾き語り|歌唱|\bMV\b|M\/V|ミュージックビデオ|music video|official video|新曲|オリジナル曲|オリジナルソング/i;
 const NEW_SONG_DAYS = 7;
 // 「歌ってみた」系の題名で、歌枠っぽい語を含まないもの＝プレミア公開の動画として扱う
-const COVER_RE = /歌ってみた|歌みた|うたってみた|cover|covered/i;
+const COVER_RE = /歌ってみた|歌みた|うたってみた|cover|covered|\bMV\b|M\/V|ミュージックビデオ|music video|official video|新曲|オリジナル曲|オリジナルソング/i;
 const SONG_LIVE_RE = /歌枠|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|弾き語り|歌唱|【歌】|\[歌\]/i;
+const VIDEO_DAYS = 7;
+const isoSec = (d) => { const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || ""); return m ? (+m[1]||0)*3600 + (+m[2]||0)*60 + (+m[3]||0) : -1; };
 
 async function collect(env, from, to) {
   const key = env.YT_API_KEY;
@@ -95,7 +97,7 @@ async function collect(env, from, to) {
     const chunk = unique.slice(i, i + 50);
     const data = await yt(
       "videos",
-      { part: "snippet,liveStreamingDetails", id: chunk.join(",") },
+      { part: "snippet,liveStreamingDetails,contentDetails", id: chunk.join(",") },
       key
     );
     videos.push(...(data.items || []));
@@ -107,6 +109,7 @@ async function collect(env, from, to) {
   const ended = [];
   const songArchive = [];
   const videoUpcoming = [];
+  const videos7 = [];
   const newSongs = [];
 
   for (const v of videos) {
@@ -126,6 +129,13 @@ async function collect(env, from, to) {
           publishedAt: pub,
           song: true,
         });
+      } else if (
+        !SONG_RE.test(v.snippet.title) &&
+        pub &&
+        now - new Date(pub).getTime() < VIDEO_DAYS * 86400000 &&
+        isoSec(v.contentDetails?.duration) > 60 // ショート動画は除く
+      ) {
+        videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, publishedAt: pub });
       }
       continue;
     }
@@ -178,10 +188,11 @@ async function collect(env, from, to) {
   live.sort(byStart);
   upcoming.sort(byStart);
   ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
+  videos7.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
   songArchive.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
 
-  return { updatedAt: new Date().toISOString(), live, upcoming, ended, songArchive, videoUpcoming, newSongs, errors };
+  return { updatedAt: new Date().toISOString(), live, upcoming, ended, songArchive, videoUpcoming, videos: videos7, newSongs, errors };
 }
 
 async function handleStreams(request, env) {
