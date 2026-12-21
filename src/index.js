@@ -55,6 +55,10 @@ async function resolveUploads(entry, key) {
   return result;
 }
 
+// 歌枠・歌ってみた系のタイトル判定（ページと通知で同じ正規表現を使う）
+const SONG_RE = /歌枠|歌ってみた|歌みた|うたってみた|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|cover|covered|【歌】|\[歌\]|弾き語り|歌唱/i;
+const NEW_SONG_DAYS = 7;
+
 async function collect(env, from, to) {
   const key = env.YT_API_KEY;
   const chRes = await env.ASSETS.fetch(new Request("https://assets.local/channels.json"));
@@ -98,10 +102,28 @@ async function collect(env, from, to) {
   const live = [];
   const upcoming = [];
   const ended = [];
+  const newSongs = [];
 
   for (const v of videos) {
     const d = v.liveStreamingDetails;
-    if (!d) continue; // 通常動画は対象外
+    if (!d) {
+      // 通常動画は対象外。ただし「歌ってみた」系の新着は拾う
+      const pub = v.snippet.publishedAt;
+      if (
+        SONG_RE.test(v.snippet.title) &&
+        pub &&
+        now - new Date(pub).getTime() < NEW_SONG_DAYS * 86400000
+      ) {
+        newSongs.push({
+          id: v.id,
+          title: v.snippet.title,
+          channel: v.snippet.channelTitle,
+          publishedAt: pub,
+          song: true,
+        });
+      }
+      continue;
+    }
     const item = {
       id: v.id,
       title: v.snippet.title,
@@ -111,6 +133,7 @@ async function collect(env, from, to) {
       scheduledStart: d.scheduledStartTime || null,
       actualStart: d.actualStartTime || null,
       actualEnd: d.actualEndTime || null,
+      song: SONG_RE.test(v.snippet.title),
     };
     const state = v.snippet.liveBroadcastContent; // live / upcoming / none
     if (state === "live") live.push(item);
@@ -129,8 +152,9 @@ async function collect(env, from, to) {
   live.sort(byStart);
   upcoming.sort(byStart);
   ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
+  newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
 
-  return { updatedAt: new Date().toISOString(), live, upcoming, ended, errors };
+  return { updatedAt: new Date().toISOString(), live, upcoming, ended, newSongs, errors };
 }
 
 async function handleStreams(request, env) {

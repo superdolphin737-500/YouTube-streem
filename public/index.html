@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>配信予定</title>
 <style>
-  :root { color-scheme: light dark; --bg:#fafafa; --fg:#1c1c1e; --sub:#6b6b70; --line:#e3e3e6; --card:#fff; --live:#e5322d; }
+  :root { color-scheme: light dark; --bg:#fafafa; --fg:#1c1c1e; --sub:#6b6b70; --line:#e3e3e6; --card:#fff; --live:#e5322d; --song:#d6338a; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#111113; --fg:#f2f2f4; --sub:#9a9aa1; --line:#2a2a2e; --card:#1a1a1d; --live:#ff5a55; }
+    :root { --bg:#111113; --fg:#f2f2f4; --sub:#9a9aa1; --line:#2a2a2e; --card:#1a1a1d; --live:#ff5a55; --song:#ff6fb5; }
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg);
@@ -28,6 +28,11 @@
   .title { display:block; margin-top:1px; word-break:break-word; }
   .badge { display:inline-block; background:var(--live); color:#fff; font-size:11px; font-weight:700;
     padding:1px 7px; border-radius:99px; margin-right:6px; vertical-align:1px; }
+  a.row.song { border-left:4px solid var(--song); }
+  .badge.song { background:var(--song); }
+  h2.song { color:var(--song); }
+  button.on { background:var(--song); color:#fff; border-color:var(--song); }
+  .tools { display:flex; gap:8px; }
   .empty, .err { color:var(--sub); font-size:14px; padding:6px 0; }
   .err.bad { color:var(--live); }
 </style>
@@ -35,7 +40,7 @@
 <body>
 <header>
   <h1>配信予定</h1>
-  <button id="reload">更新</button>
+  <div class="tools"><button id="songOnly">🎤 歌だけ</button><button id="reload">更新</button></div>
 </header>
 <div class="meta" id="meta">読み込み中…</div>
 <main id="main"></main>
@@ -50,8 +55,9 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function row(it, timeText, badge) {
-  return `<a class="row" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.id)}" target="_blank" rel="noopener">
-    <span class="time">${badge || ""}${timeText}</span> <span class="ch">${esc(it.channel)}</span>
+  const sb = it.song ? '<span class="badge song">🎤歌</span>' : "";
+  return `<a class="row${it.song ? " song" : ""}" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.id)}" target="_blank" rel="noopener">
+    <span class="time">${badge || ""}${sb}${timeText}</span> <span class="ch">${esc(it.channel)}</span>
     <span class="title">${esc(it.title)}</span></a>`;
 }
 function dayLabel(d) {
@@ -61,6 +67,10 @@ function dayLabel(d) {
   if (ymd(d) === ymd(tomorrow)) return "明日";
   return fmtDay.format(d);
 }
+
+let songOnly = false;
+try { songOnly = localStorage.getItem("songOnly") === "1"; } catch (e) {}
+let lastData = null;
 
 const CHUNK = 8; // 無料プランの「1回50リクエスト」制限対策：8チャンネルずつ並行して取得
 
@@ -78,14 +88,14 @@ async function fetchAll() {
     );
   }
   const results = await Promise.allSettled(jobs);
-  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], errors: [] };
+  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], newSongs: [], errors: [] };
   const seen = new Set();
   for (const r of results) {
     if (r.status === "rejected") {
       merged.errors.push({ channel: "（一部のグループ）", message: String(r.reason.message || r.reason) });
       continue;
     }
-    for (const key of ["live", "upcoming", "ended"]) {
+    for (const key of ["live", "upcoming", "ended", "newSongs"]) {
       for (const it of r.value[key]) {
         if (seen.has(it.id)) continue;
         seen.add(it.id);
@@ -97,6 +107,7 @@ async function fetchAll() {
   const start = (it) => new Date(it.actualStart || it.scheduledStart || 0);
   merged.live.sort((a, b) => start(a) - start(b));
   merged.upcoming.sort((a, b) => start(a) - start(b));
+  merged.newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
   merged.ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   if (results.every((r) => r.status === "rejected")) {
     throw new Error(merged.errors[0]?.message || "取得に失敗しました");
@@ -109,31 +120,65 @@ async function load() {
   const main = document.getElementById("main");
   meta.textContent = "読み込み中…";
   try {
-    const data = await fetchAll();
+    lastData = await fetchAll();
+    render();
+  } catch (e) {
+    main.innerHTML = "";
+    meta.innerHTML = `<span class="err bad">${esc(e.message)}</span>`;
+  }
+}
+
+function render() {
+  const meta = document.getElementById("meta");
+  const main = document.getElementById("main");
+  const data = lastData;
+  if (!data) return;
+  {
 
     let html = "";
-
-    html += `<h2 class="live">配信中</h2>`;
-    html += data.live.length
-      ? data.live.map((it) => row(it, fmtTime.format(new Date(it.actualStart || it.scheduledStart)) + " 開始", '<span class="badge">LIVE</span>')).join("")
-      : `<div class="empty">今はありません</div>`;
-
-    html += `<h2>これから</h2>`;
-    if (data.upcoming.length) {
-      let last = "";
-      for (const it of data.upcoming) {
+    const isSong = (it) => !!it.song;
+    const startOf = (it) => new Date(it.actualStart || it.scheduledStart);
+    const liveRow = (it) => row(it, fmtTime.format(startOf(it)) + " 開始", '<span class="badge">LIVE</span>');
+    const dayRows = (list) => {
+      let out = "", last = "";
+      for (const it of list) {
         const d = new Date(it.scheduledStart);
         const key = ymd(d);
-        if (key !== last) { html += `<h3>${dayLabel(d)}</h3>`; last = key; }
-        html += row(it, fmtTime.format(d));
+        if (key !== last) { out += `<h3>${dayLabel(d)}</h3>`; last = key; }
+        out += row(it, fmtTime.format(d));
+      }
+      return out;
+    };
+    const dateTime = new Intl.DateTimeFormat("ja-JP", { timeZone: tz, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+
+    // ① 歌（歌枠・歌ってみた）を最優先で一番上に
+    const sLive = data.live.filter(isSong);
+    const sUp = data.upcoming.filter(isSong);
+    html += `<h2 class="song">🎤 歌枠・歌ってみた</h2>`;
+    if (sLive.length || sUp.length || data.newSongs.length) {
+      if (sLive.length) html += sLive.map(liveRow).join("");
+      if (sUp.length) html += dayRows(sUp);
+      if (data.newSongs.length) {
+        html += `<h3>新着の歌ってみた（7日以内）</h3>`;
+        html += data.newSongs.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("");
       }
     } else {
-      html += `<div class="empty">予定はありません</div>`;
+      html += `<div class="empty">歌枠の予定・新着はありません</div>`;
     }
 
-    if (data.ended.length) {
-      html += `<h2>終了（24時間以内）</h2>`;
-      html += data.ended.map((it) => row(it, fmtTime.format(new Date(it.actualEnd)) + " 終了")).join("");
+    // ② その他の配信（「歌だけ」オンのときは出さない）
+    if (!songOnly) {
+      const oLive = data.live.filter((it) => !isSong(it));
+      const oUp = data.upcoming.filter((it) => !isSong(it));
+      html += `<h2 class="live">配信中</h2>`;
+      html += oLive.length ? oLive.map(liveRow).join("") : `<div class="empty">今はありません</div>`;
+      html += `<h2>これから</h2>`;
+      html += oUp.length ? dayRows(oUp) : `<div class="empty">予定はありません</div>`;
+      const ended = data.ended;
+      if (ended.length) {
+        html += `<h2>終了（24時間以内）</h2>`;
+        html += ended.map((it) => row(it, fmtTime.format(new Date(it.actualEnd)) + " 終了")).join("");
+      }
     }
 
     if (data.errors.length) {
@@ -143,11 +188,16 @@ async function load() {
 
     main.innerHTML = html;
     meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt));
-  } catch (e) {
-    main.innerHTML = "";
-    meta.innerHTML = `<span class="err bad">${esc(e.message)}</span>`;
   }
 }
+const songBtn = document.getElementById("songOnly");
+songBtn.classList.toggle("on", songOnly);
+songBtn.addEventListener("click", () => {
+  songOnly = !songOnly;
+  songBtn.classList.toggle("on", songOnly);
+  try { localStorage.setItem("songOnly", songOnly ? "1" : "0"); } catch (e) {}
+  render(); // 再取得はせず、取得済みデータを並べ直すだけ（APIを消費しない）
+});
 document.getElementById("reload").addEventListener("click", load);
 load();
 </script>

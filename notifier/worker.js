@@ -2,11 +2,16 @@
 // 必要なもの:
 //   シークレット: YT_API_KEY / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
 //   変数:        SITE_URL（配信予定ページのURL。channels.json を読むため。末尾スラッシュなし）
+//                SONG_ONLY（任意。1にすると歌枠・歌ってみただけ通知）
 //                NOTIFY_BEFORE_MIN（任意。「始まる◯分前」も通知したいときだけ。例 15。空か0で無効）
 //   KV:          NOTIFIED（通知済みの配信IDを覚えておく）
 
 const API = "https://www.googleapis.com/youtube/v3";
 const TTL = 3 * 24 * 3600; // 通知済みの記憶は3日
+
+// 歌枠・歌ってみた系のタイトル判定（ページ側と同じ）
+const SONG_RE = /歌枠|歌ってみた|歌みた|うたってみた|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|cover|covered|【歌】|\[歌\]|弾き語り|歌唱/i;
+const NEW_SONG_HOURS = 24; // 初回に古い動画を一気に通知しないよう、投稿から24時間以内だけ
 
 async function yt(path, params, key) {
   const url = new URL(`${API}/${path}`);
@@ -73,7 +78,22 @@ async function run(env) {
   const fmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false });
 
   for (const v of videos) {
-    if (!v.liveStreamingDetails) continue;
+    const song = SONG_RE.test(v.snippet.title);
+    // 歌ってみた（通常動画）の新着
+    if (!v.liveStreamingDetails) {
+      const pub = v.snippet.publishedAt ? new Date(v.snippet.publishedAt).getTime() : 0;
+      if (song && now - pub < NEW_SONG_HOURS * 3600000) {
+        const key = "cover:" + v.id;
+        if (!(await env.NOTIFIED.get(key))) {
+          await telegram(env, `🎵 歌ってみた投稿\n<b>${esc(v.snippet.channelTitle)}</b>\n${esc(v.snippet.title)}\nhttps://www.youtube.com/watch?v=${v.id}`);
+          await env.NOTIFIED.put(key, "1", { expirationTtl: TTL });
+        }
+      }
+      continue;
+    }
+    // SONG_ONLY=1 なら歌以外の配信は通知しない
+    if (env.SONG_ONLY === "1" && !song) continue;
+    const mark = song ? "🎤歌枠 " : "";
     const state = v.snippet.liveBroadcastContent;
     const link = `https://www.youtube.com/watch?v=${v.id}`;
     const head = `<b>${esc(v.snippet.channelTitle)}</b>\n${esc(v.snippet.title)}\n${link}`;
@@ -81,14 +101,14 @@ async function run(env) {
     if (state === "live") {
       const key = "live:" + v.id;
       if (await env.NOTIFIED.get(key)) continue;
-      await telegram(env, `🔴 配信開始\n${head}`);
+      await telegram(env, `${mark}🔴 配信開始\n${head}`);
       await env.NOTIFIED.put(key, "1", { expirationTtl: TTL });
     } else if (state === "upcoming" && before > 0) {
       const start = new Date(v.liveStreamingDetails.scheduledStartTime).getTime();
       const diffMin = (start - now) / 60000;
       const key = "pre:" + v.id;
       if (diffMin > 0 && diffMin <= before && !(await env.NOTIFIED.get(key))) {
-        await telegram(env, `⏰ ${fmt.format(new Date(start))} 開始予定（あと約${Math.ceil(diffMin)}分）\n${head}`);
+        await telegram(env, `${mark}⏰ ${fmt.format(new Date(start))} 開始予定（あと約${Math.ceil(diffMin)}分）\n${head}`);
         await env.NOTIFIED.put(key, "1", { expirationTtl: TTL });
       }
     }
