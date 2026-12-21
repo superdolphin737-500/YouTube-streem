@@ -3,7 +3,6 @@
 // 取得対象: public/channels.json に書いたチャンネル
 
 const API = "https://www.googleapis.com/youtube/v3";
-const CACHE_SECONDS = 600; // 10分キャッシュ（API無料枠の節約）
 const RECENT_END_HOURS = 24; // 終了した配信を何時間まで表示するか
 
 function json(body, status = 200, maxAge = 0) {
@@ -29,6 +28,8 @@ async function yt(path, params, key) {
   return data;
 }
 
+const uploadsMemo = new Map();
+
 // チャンネル指定（@handle / UCxxxx / {handle|id, name}）→ アップロード一覧ID
 async function resolveUploads(entry, key) {
   const raw = typeof entry === "string" ? entry : entry.handle || entry.id;
@@ -38,6 +39,7 @@ async function resolveUploads(entry, key) {
     return { uploads: "UU" + raw.slice(2), name };
   }
   const handle = raw.startsWith("@") ? raw : "@" + raw;
+  if (uploadsMemo.has(handle)) return uploadsMemo.get(handle);
   const data = await yt(
     "channels",
     { part: "contentDetails,snippet", forHandle: handle },
@@ -45,10 +47,12 @@ async function resolveUploads(entry, key) {
   );
   const item = data.items?.[0];
   if (!item) throw new Error(`見つかりません: ${handle}`);
-  return {
+  const result = {
     uploads: item.contentDetails.relatedPlaylists.uploads,
     name: name || item.snippet.title,
   };
+  uploadsMemo.set(handle, result);
+  return result;
 }
 
 async function collect(env) {
@@ -128,31 +132,13 @@ async function collect(env) {
   return { updatedAt: new Date().toISOString(), live, upcoming, ended, errors };
 }
 
-async function handleStreams(request, env, ctx) {
+async function handleStreams(request, env) {
   if (!env.YT_API_KEY) {
     return json({ error: "YT_API_KEY が設定されていません" }, 500);
   }
-  const cache = caches.default;
-  const cacheKey = new Request(new URL("/api/streams", request.url).toString());
-  const hit = await cache.match(cacheKey);
-  if (hit) {
-    // ブラウザには保存させない（サーバー側の10分キャッシュだけ使う）
-    return new Response(hit.body, {
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-      },
-    });
-  }
-
   try {
-    const body = await collect(env);
-    // エラーがあった結果はキャッシュしない
-    if (body.errors.length === 0) {
-      const stored = json(body, 200, CACHE_SECONDS);
-      ctx.waitUntil(cache.put(cacheKey, stored));
-    }
-    return json(body, 200, 0);
+    // 毎回YouTubeに問い合わせる（キャッシュなし）
+    return json(await collect(env), 200, 0);
   } catch (e) {
     return json({ error: String(e.message || e) }, 502);
   }
@@ -161,7 +147,7 @@ async function handleStreams(request, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/api/streams") return handleStreams(request, env, ctx);
+    if (url.pathname === "/api/streams") return handleStreams(request, env);
     return env.ASSETS.fetch(request);
   },
 };

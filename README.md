@@ -5,7 +5,7 @@ YouTube Data API で、指定チャンネルの「配信中・配信予定・終
 ## 構成
 - public/index.html … 画面
 - public/channels.json … 見たいチャンネルの一覧（@ハンドル か UCから始まるID）
-- src/index.js … YouTube APIを呼ぶ中継（Worker。結果を10分キャッシュ）
+- src/index.js … YouTube APIを呼ぶ中継（Worker。リロードのたびに最新を取得）
 - wrangler.jsonc … Cloudflare Workers の設定
 - 環境変数 YT_API_KEY … YouTube Data API v3 のキー（Cloudflare側に保存。ファイルには書かない）
 
@@ -23,4 +23,4 @@ YouTube Data API で、指定チャンネルの「配信中・配信予定・終
 
 ## 注意
 - 取得数は各チャンネルの直近15本のアップロード一覧から探します。メンバー限定の予約枠などは出ないことがあります。
-- 1回の更新で使う無料枠はチャンネル数×約2ユニット。10分キャッシュなので、数十人でも1日1万ユニットに収まります。
+- 1回の読み込みで使う無料枠はチャンネル数×約1.3ユニット。1日1万ユニットまでなので、10人なら1日700回ほど開けます（通知機能の分も同じ枠を使います）。

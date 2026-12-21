@@ -102,7 +102,7 @@ async function load() {
     }
 
     main.innerHTML = html;
-    meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt)) + "（最大10分前の情報）";
+    meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt));
   } catch (e) {
     main.innerHTML = "";
     meta.innerHTML = `<span class="err bad">${esc(e.message)}</span>`;
