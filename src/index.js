@@ -1,4 +1,4 @@
-// YouTube配信予定を取得して返す（Cloudflare Pages Functions）
+// YouTube配信予定を取得して返す（Cloudflare Workers。画面は public/ を静的配信）
 // 必要な環境変数: YT_API_KEY（YouTube Data API v3 のキー）
 // 取得対象: public/channels.json に書いたチャンネル
 
@@ -128,8 +128,7 @@ async function collect(env) {
   return { updatedAt: new Date().toISOString(), live, upcoming, ended, errors };
 }
 
-export async function onRequestGet(ctx) {
-  const { request, env } = ctx;
+async function handleStreams(request, env, ctx) {
   if (!env.YT_API_KEY) {
     return json({ error: "YT_API_KEY が設定されていません" }, 500);
   }
@@ -147,3 +146,11 @@ export async function onRequestGet(ctx) {
     return json({ error: String(e.message || e) }, 502);
   }
 }
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/streams") return handleStreams(request, env, ctx);
+    return env.ASSETS.fetch(request);
+  },
+};

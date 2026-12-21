@@ -5,15 +5,14 @@ YouTube Data API で、指定チャンネルの「配信中・配信予定・終
 ## 構成
 - public/index.html … 画面
 - public/channels.json … 見たいチャンネルの一覧（@ハンドル か UCから始まるID）
-- functions/api/streams.js … YouTube APIを呼ぶ中継（結果を10分キャッシュ）
+- src/index.js … YouTube APIを呼ぶ中継（Worker。結果を10分キャッシュ）
+- wrangler.jsonc … Cloudflare Workers の設定
 - 環境変数 YT_API_KEY … YouTube Data API v3 のキー（Cloudflare側に保存。ファイルには書かない）
 
 ## 公開手順
 1. GitHubに新しいリポジトリを作り、この中身を全部アップロード
-2. Cloudflare Pages で「Gitに接続」→ そのリポジトリを選ぶ
-   - ビルドコマンド: なし（空）
-   - 出力ディレクトリ: public
-3. Pagesの設定 → 環境変数 に YT_API_KEY を追加（シークレット）
+2. Cloudflare の Workers & Pages で「Gitに接続」→ そのリポジトリを選ぶ（デプロイコマンドは npx wrangler deploy のままでOK）
+3. Worker の 設定 → 変数とシークレット に YT_API_KEY を追加（種類は「シークレット」）
 4. 再デプロイして、発行されたURLを開く
 
 ## APIキーの作り方（無料）
