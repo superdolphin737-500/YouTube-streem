@@ -36,7 +36,7 @@ async function telegram(env, text) {
 
 // 配信予定ボード（youtube-streem）の /api/streams を全チャンネル分集める
 async function fetchBoard(env) {
-  const merged = { live: [], upcoming: [], newSongs: [], errors: [] };
+  const merged = { live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], videos: [], newSongs: [], errors: [] };
   const seen = new Set();
   let okChunks = 0;
   for (let from = 0; from < CHANNELS; from += CHUNK) {
@@ -49,7 +49,7 @@ async function fetchBoard(env) {
     }
     const data = await res.json();
     okChunks++;
-    for (const key of ["live", "upcoming", "newSongs"]) {
+    for (const key of ["live", "upcoming", "ended", "songArchive", "videoUpcoming", "videos", "newSongs"]) {
       for (const item of data[key] || []) {
         const dedupKey = key + ":" + item.id;
         if (seen.has(dedupKey)) continue;
@@ -67,6 +67,18 @@ async function run(env) {
   const board = await fetchBoard(env);
   const now = new Date().toISOString();
   const initialized = await env.NOTIFIED.get("initialized");
+
+  // ページ表示用のスナップショットを保存（ページはYouTubeを直接叩かず、これを読む）
+  const t = (x) => new Date(x.actualStart || x.scheduledStart || 0);
+  const byNewest = (k) => (a, b) => new Date(b[k]) - new Date(a[k]);
+  board.live.sort((a, b) => t(a) - t(b));
+  board.upcoming.sort((a, b) => t(a) - t(b));
+  board.videoUpcoming.sort((a, b) => new Date(a.scheduledStart) - new Date(b.scheduledStart));
+  board.ended.sort(byNewest("actualEnd"));
+  board.songArchive.sort(byNewest("actualEnd"));
+  board.videos.sort(byNewest("publishedAt"));
+  board.newSongs.sort(byNewest("publishedAt"));
+  await env.NOTIFIED.put("board", JSON.stringify({ updatedAt: now, ...board }));
 
   // 歌枠・歌ってみた一覧（/songs 用）
   const feed = [
@@ -215,6 +227,11 @@ export default {
     if (path === "/songs") {
       const raw = (await env.NOTIFIED.get("songfeed")) || '{"updatedAt":null,"items":[]}';
       return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if (path === "/board") {
+      // ページ用スナップショット（認証なし・CORS許可）
+      const raw = (await env.NOTIFIED.get("board")) || '{"updatedAt":null,"live":[],"upcoming":[],"ended":[],"songArchive":[],"videoUpcoming":[],"videos":[],"newSongs":[],"errors":[]}';
+      return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" } });
     }
     if (path === "/releases") {
       const raw = (await env.NOTIFIED.get("releases")) || '{"updatedAt":null,"items":[]}';

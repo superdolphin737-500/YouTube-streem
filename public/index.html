@@ -42,7 +42,7 @@
 <body>
 <header>
   <h1>配信予定</h1>
-  <div class="tools"><button id="songOnly">🎤 歌だけ</button><button id="reload">更新</button></div>
+  <div class="tools"><button id="songOnly">🎤 歌だけ</button><button id="reload">更新</button><button id="force">⚡強制更新</button></div>
 </header>
 <div class="meta" id="meta">読み込み中…</div>
 <main id="main"></main>
@@ -78,7 +78,34 @@ let lastData = null;
 
 const CHUNK = 8; // 無料プランの「1回50リクエスト」制限対策：8チャンネルずつ並行して取得
 
-async function fetchAll() {
+// 通常表示：Cloudflare側が15分おきに集めたスナップショットを読む（YouTube APIを使わない）。
+// config.json の boardUrl が空、または取得に失敗したときは、その場でYouTubeから取得する。
+async function fetchSnapshot() {
+  let boardUrl = "";
+  try {
+    const c = await fetch("/config.json", { cache: "no-store" });
+    if (c.ok) boardUrl = ((await c.json()).boardUrl || "").replace(/\/+$/, "");
+  } catch (e) {}
+  if (!boardUrl) return null;
+  try {
+    const r = await fetch(boardUrl + "/board", { cache: "no-store" });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d && d.updatedAt ? d : null;
+  } catch (e) {
+    return null;
+  }
+}
+async function fetchAll(force) {
+  if (!force) {
+    const snap = await fetchSnapshot();
+    if (snap) return snap;
+  }
+  return fetchLive();
+}
+
+// 強制実行：その場でYouTubeから取り直す（APIの枠を使う）
+async function fetchLive() {
   const chRes = await fetch("/channels.json", { cache: "no-store" });
   const channels = await chRes.json();
   const jobs = [];
@@ -92,7 +119,7 @@ async function fetchAll() {
     );
   }
   const results = await Promise.allSettled(jobs);
-  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], videos: [], newSongs: [], errors: [] };
+  const merged = { snapshot: false, updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], videos: [], newSongs: [], errors: [] };
   const seen = new Set();
   for (const r of results) {
     if (r.status === "rejected") {
@@ -122,12 +149,12 @@ async function fetchAll() {
   return merged;
 }
 
-async function load() {
+async function load(force) {
   const meta = document.getElementById("meta");
   const main = document.getElementById("main");
   meta.textContent = "読み込み中…";
   try {
-    lastData = await fetchAll();
+    lastData = await fetchAll(force);
     render();
   } catch (e) {
     main.innerHTML = "";
@@ -216,7 +243,7 @@ function render() {
     }
 
     main.innerHTML = html;
-    meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt));
+    meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt)) + (data.snapshot === false ? "（今取得）" : "（15分おきに自動取得）");
   }
 }
 const songBtn = document.getElementById("songOnly");
@@ -227,8 +254,11 @@ songBtn.addEventListener("click", () => {
   try { localStorage.setItem("songOnly", songOnly ? "1" : "0"); } catch (e) {}
   render(); // 再取得はせず、取得済みデータを並べ直すだけ（APIを消費しない）
 });
-document.getElementById("reload").addEventListener("click", load);
-load();
+document.getElementById("reload").addEventListener("click", () => load(false));
+document.getElementById("force").addEventListener("click", () => {
+  if (confirm("YouTubeから今すぐ取り直します（APIの枠を使います）。実行しますか？")) load(true);
+});
+load(false);
 </script>
 </body>
 </html>
