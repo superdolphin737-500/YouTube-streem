@@ -43,6 +43,8 @@
   button.on { background:var(--song); color:#fff; border-color:var(--song); }
   .tools { display:flex; gap:8px; }
   .empty, .err { color:var(--sub); font-size:14px; padding:6px 0; }
+  h2 .fold, h3 .fold { border:none; background:none; padding:0 4px 0 0; font:inherit; color:inherit; cursor:pointer; }
+  h2.foldable, h3.foldable { cursor:pointer; }
   .err.bad { color:var(--live); }
 </style>
 </head>
@@ -83,6 +85,16 @@ function dayLabel(d) {
 let songOnly = false;
 try { songOnly = localStorage.getItem("songOnly") === "1"; } catch (e) {}
 let lastData = null;
+// 項目ごとの折りたたみ（状態はこの端末に保存）
+let collapsed = {};
+try { collapsed = JSON.parse(localStorage.getItem("collapsedSections") || "{}"); } catch (e) {}
+const foldBtn = (key) => `<button class="fold" data-fold="${key}" aria-label="折りたたみ">${collapsed[key] ? "▶" : "▼"}</button>`;
+const sec = (key, title, cls, inner) =>
+  `<h2 class="foldable ${cls || ""}" data-fold="${key}">${foldBtn(key)}${title}</h2>` +
+  (collapsed[key] ? "" : inner);
+const sub = (key, title, inner) =>
+  `<h3 class="foldable" data-fold="${key}">${foldBtn(key)}${title}</h3>` +
+  (collapsed[key] ? "" : inner);
 
 const CHUNK = 8; // 無料プランの「1回50リクエスト」制限対策：8チャンネルずつ並行して取得
 
@@ -225,39 +237,42 @@ function render() {
     const sLive = data.live.filter(isSong);
     const sUp = data.upcoming.filter(isSong);
     const sArc = data.songArchive || [];
-    html += `<h2 class="song">🎤 歌枠（ライブ）</h2>`;
+    let songLiveInner = "";
     if (sLive.length || sUp.length || sArc.length) {
-      if (sLive.length) html += `<h3>配信中</h3>` + sLive.map(liveRow).join("");
-      if (sUp.length) html += dayRows(sUp);
+      if (sLive.length) songLiveInner += sub("songLiveNow", "配信中", sLive.map(liveRow).join(""));
+      if (sUp.length) songLiveInner += dayRows(sUp);
       if (sArc.length) {
-        html += `<h3>歌枠アーカイブ（7日以内）</h3>`;
-        html += sArc.map((it) => row(it, dateTime.format(new Date(it.actualEnd)) + " 終了")).join("");
+        songLiveInner += sub("songArchive", "歌枠アーカイブ（7日以内）",
+          sArc.map((it) => row(it, dateTime.format(new Date(it.actualEnd)) + " 終了")).join(""));
       }
     } else {
-      html += `<div class="empty">歌枠の予定・アーカイブはありません</div>`;
+      songLiveInner = `<div class="empty">歌枠の予定・アーカイブはありません</div>`;
     }
-    html += `<h2 class="song">🎵 歌ってみた・オリジナル曲（動画・7日以内）</h2>`;
+    html += sec("songLive", "🎤 歌枠（ライブ）", "song", songLiveInner);
+
     const vUp = (data.videoUpcoming || []).filter((it) => it.song);
+    let newSongInner = "";
     if (vUp.length) {
-      html += `<h3>公開予定（プレミア）</h3>`;
-      html += vUp.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join("");
+      newSongInner += sub("songPremiere", "公開予定（プレミア）",
+        vUp.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join(""));
     }
-    html += data.newSongs.length
+    newSongInner += data.newSongs.length
       ? data.newSongs.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("")
       : `<div class="empty">新着はありません</div>`;
+    html += sec("newSongs", "🎵 歌ってみた・オリジナル曲（動画・7日以内）", "song", newSongInner);
 
     // ② その他の配信（「歌だけ」オンのときは出さない）
     if (!songOnly) {
       const oLive = data.live.filter((it) => !isSong(it));
       const oUp = data.upcoming.filter((it) => !isSong(it));
-      html += `<h2 class="live">配信中</h2>`;
-      html += oLive.length ? oLive.map(liveRow).join("") : `<div class="empty">今はありません</div>`;
-      html += `<h2>これから</h2>`;
-      html += oUp.length ? dayRows(oUp) : `<div class="empty">予定はありません</div>`;
+      html += sec("live", "配信中", "live",
+        oLive.length ? oLive.map(liveRow).join("") : `<div class="empty">今はありません</div>`);
+      html += sec("upcoming", "これから", "",
+        oUp.length ? dayRows(oUp) : `<div class="empty">予定はありません</div>`);
       const ended = data.ended;
       if (ended.length) {
-        html += `<h2>終了（24時間以内）</h2>`;
-        html += ended.map((it) => row(it, fmtTime.format(new Date(it.actualEnd)) + " 終了")).join("");
+        html += sec("ended", "終了（24時間以内）", "",
+          ended.map((it) => row(it, fmtTime.format(new Date(it.actualEnd)) + " 終了")).join(""));
       }
     }
 
@@ -265,25 +280,34 @@ function render() {
     if (!songOnly) {
       const vids = (data.videos || []).slice(0, 60);
       const vUpOther = (data.videoUpcoming || []).filter((it) => !it.song);
-      html += `<h2>🎬 動画（過去1週間）</h2>`;
+      let videoInner = "";
       if (vUpOther.length) {
-        html += `<h3>公開予定（プレミア）</h3>`;
-        html += vUpOther.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join("");
+        videoInner += sub("videoPremiere", "公開予定（プレミア）",
+          vUpOther.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join(""));
       }
-      html += vids.length
+      videoInner += vids.length
         ? vids.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("")
         : `<div class="empty">新着動画はありません</div>`;
+      html += sec("videos", "🎬 動画（過去1週間）", "", videoInner);
     }
 
     if (data.errors.length) {
-      html += `<h2>取得できなかったチャンネル</h2>`;
-      html += data.errors.map((e) => `<div class="err bad">${esc(e.channel)}：${esc(e.message)}</div>`).join("");
+      html += sec("errors", "取得できなかったチャンネル", "",
+        data.errors.map((e) => `<div class="err bad">${esc(e.channel)}：${esc(e.message)}</div>`).join(""));
     }
 
     main.innerHTML = html;
     meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt)) + (data.snapshot === false ? "（今取得）" : "（15分おきに自動取得）");
   }
 }
+document.getElementById("main").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-fold]");
+  if (!t) return;
+  const key = t.dataset.fold;
+  collapsed[key] = !collapsed[key];
+  try { localStorage.setItem("collapsedSections", JSON.stringify(collapsed)); } catch (err) {}
+  render();
+});
 const songBtn = document.getElementById("songOnly");
 songBtn.classList.toggle("on", songOnly);
 songBtn.addEventListener("click", () => {
