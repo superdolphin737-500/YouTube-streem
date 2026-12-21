@@ -205,5 +205,53 @@
     "handle": "@nema-ch",
     "name": "ねま",
     "songOnly": true
+  },
+  {
+    "handle": "@AmakamiKonomi",
+    "name": "甘狼このみ"
+  },
+  {
+    "handle": "@komawarikoma",
+    "name": "小廻こま"
+  },
+  {
+    "handle": "@_YuraYuragi",
+    "name": "ゆらぎゆら"
+  },
+  {
+    "handle": "@NijipukaNuhu",
+    "name": "虹深ぬふ"
+  },
+  {
+    "handle": "@MitamaAoi",
+    "name": "海琳あおい"
+  },
+  {
+    "handle": "@NemukumoTsukuri",
+    "name": "眠雲ツクリ"
+  },
+  {
+    "handle": "@Amayo_liz",
+    "name": "雨夜リズ"
+  },
+  {
+    "handle": "@YugiriRay",
+    "name": "夕霧レイ"
+  },
+  {
+    "handle": "@TsumujiMayoi",
+    "name": "旋風マヨイ"
+  },
+  {
+    "handle": "@_nonono_nono",
+    "name": "音ノ乃のの"
+  },
+  {
+    "handle": "@Akubi.demonspade",
+    "name": "あくび・でもんすぺーど"
+  },
+  {
+    "handle": "@Kano_",
+    "name": "鹿乃まほろ"
   }
 ]
