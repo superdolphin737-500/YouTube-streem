@@ -55,10 +55,10 @@ function cleanChannels(list) {
     const handle = e && typeof e.handle === "string" ? e.handle.trim() : "";
     const id = e && typeof e.id === "string" ? e.id.trim() : "";
     const name = e && typeof e.name === "string" ? e.name.trim().slice(0, 80) : "";
-    if (id && /^UC[\w-]{22}$/.test(id)) return { id, name, ...(e.songOnly ? { songOnly: true } : {}) };
+    if (id && /^UC[\w-]{22}$/.test(id)) return { id, name, ...(e.songOnly ? { songOnly: true } : e.liveOnly ? { liveOnly: true } : {}) };
     if (handle) {
       const h = handle.startsWith("@") ? handle : "@" + handle;
-      return { handle: h, name, ...(e.songOnly ? { songOnly: true } : {}) };
+      return { handle: h, name, ...(e.songOnly ? { songOnly: true } : e.liveOnly ? { liveOnly: true } : {}) };
     }
     throw new Error("handle か id が必要です: " + JSON.stringify(e).slice(0, 60));
   });

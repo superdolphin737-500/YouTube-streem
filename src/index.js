@@ -77,6 +77,7 @@ async function collect(env, from, to, given) {
   const errors = [];
   const videoIds = [];
   const songOnlyIds = new Set(); // 歌関係だけ取得するチャンネルのID
+  const liveOnlyIds = new Set(); // ライブ（配信・枠）だけ取得するチャンネルのID
 
   await Promise.all(
     channels.map(async (entry) => {
@@ -85,6 +86,7 @@ async function collect(env, from, to, given) {
       try {
         const { uploads } = await resolveUploads(entry, key);
         if (typeof entry === "object" && entry.songOnly) songOnlyIds.add("UC" + uploads.slice(2));
+        if (typeof entry === "object" && entry.liveOnly) liveOnlyIds.add("UC" + uploads.slice(2));
         const list = await yt(
           "playlistItems",
           { part: "contentDetails", playlistId: uploads, maxResults: "10" },
@@ -125,6 +127,11 @@ async function collect(env, from, to, given) {
     // songOnly のチャンネルは、歌関係（歌枠・歌ってみた・MV/新曲など）以外を捨てる
     if (songOnlyIds.has(v.snippet.channelId) && !SONG_RE.test(v.snippet.title)) continue;
     const d = v.liveStreamingDetails;
+    // liveOnly のチャンネルは、ライブ配信（枠）だけ残す。通常動画とプレミア公開の動画は捨てる
+    if (liveOnlyIds.has(v.snippet.channelId)) {
+      const t = v.snippet.title;
+      if (!d || (SONG_RE.test(t) && COVER_RE.test(t) && !SONG_LIVE_RE.test(t))) continue;
+    }
     if (!d) {
       // 通常動画は対象外。ただし「歌ってみた」系の新着は拾う
       const pub = v.snippet.publishedAt;

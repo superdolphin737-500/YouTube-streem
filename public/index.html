@@ -311,7 +311,7 @@ function parseChannelInput(s) {
 function renderSettings(msg) {
   const rows = chList.map((c, i) => `<div class="chrow">
       <span class="nm">${esc(c.name || c.handle || c.id)} <small>${esc(c.handle || c.id)}</small></span>
-      <label><input type="checkbox" data-song="${i}" ${c.songOnly ? "checked" : ""}> 歌だけ</label>
+      <select data-mode="${i}"><option value="">すべて</option><option value="song" ${c.songOnly ? "selected" : ""}>歌だけ</option><option value="live" ${c.liveOnly ? "selected" : ""}>ライブだけ</option></select>
       <button data-del="${i}">✕</button></div>`).join("");
   settingsEl.innerHTML = `
     <div><b>チャンネル設定</b>（${chList.length}件）</div>
@@ -319,20 +319,22 @@ function renderSettings(msg) {
     <div>
       <input type="text" id="addIn" placeholder="追加：@ハンドル / チャンネルURL / UCから始まるID">
       <input type="text" id="addName" placeholder="表示名（空でもOK）">
-      <label><input type="checkbox" id="addSong"> 歌だけ（歌枠・歌ってみた・MV/新曲のみ）</label>
+      <select id="addMode"><option value="">すべて</option><option value="song">歌だけ（歌枠・歌ってみた・MV/新曲）</option><option value="live">ライブだけ（配信・枠のみ）</option></select>
       <button id="addBtn">追加</button>
     </div>
     <div style="margin:8px 0">${rows || "（なし）"}</div>
     <input type="password" id="tokIn" placeholder="保存用の合言葉（EVENT_TOKEN）" value="${esc(getTok())}">
     <button id="saveBtn">保存する</button>`;
   settingsEl.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { chList.splice(+b.dataset.del, 1); renderSettings("未保存の変更があります"); }));
-  settingsEl.querySelectorAll("[data-song]").forEach((b) => b.addEventListener("change", () => { const c = chList[+b.dataset.song]; if (b.checked) c.songOnly = true; else delete c.songOnly; renderSettings("未保存の変更があります"); }));
+  settingsEl.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("change", () => { const c = chList[+b.dataset.mode]; delete c.songOnly; delete c.liveOnly; if (b.value === "song") c.songOnly = true; if (b.value === "live") c.liveOnly = true; renderSettings("未保存の変更があります"); }));
   document.getElementById("addBtn").addEventListener("click", () => {
     const p = parseChannelInput(document.getElementById("addIn").value);
     if (!p) return;
     const name = document.getElementById("addName").value.trim();
     const entry = { ...p, name };
-    if (document.getElementById("addSong").checked) entry.songOnly = true;
+    const md = document.getElementById("addMode").value;
+    if (md === "song") entry.songOnly = true;
+    if (md === "live") entry.liveOnly = true;
     chList.push(entry);
     renderSettings("未保存の変更があります");
   });
