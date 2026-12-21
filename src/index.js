@@ -11,7 +11,7 @@ function json(body, status = 200, maxAge = 0) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": `public, max-age=${maxAge}`,
+      "cache-control": maxAge > 0 ? `public, max-age=${maxAge}` : "no-store",
     },
   });
 }
@@ -135,13 +135,24 @@ async function handleStreams(request, env, ctx) {
   const cache = caches.default;
   const cacheKey = new Request(new URL("/api/streams", request.url).toString());
   const hit = await cache.match(cacheKey);
-  if (hit) return hit;
+  if (hit) {
+    // ブラウザには保存させない（サーバー側の10分キャッシュだけ使う）
+    return new Response(hit.body, {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  }
 
   try {
     const body = await collect(env);
-    const res = json(body, 200, CACHE_SECONDS);
-    ctx.waitUntil(cache.put(cacheKey, res.clone()));
-    return res;
+    // エラーがあった結果はキャッシュしない
+    if (body.errors.length === 0) {
+      const stored = json(body, 200, CACHE_SECONDS);
+      ctx.waitUntil(cache.put(cacheKey, stored));
+    }
+    return json(body, 200, 0);
   } catch (e) {
     return json({ error: String(e.message || e) }, 502);
   }

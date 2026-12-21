@@ -67,7 +67,7 @@ async function load() {
   const main = document.getElementById("main");
   meta.textContent = "読み込み中…";
   try {
-    const res = await fetch("/api/streams");
+    const res = await fetch("/api/streams", { cache: "no-store" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "取得に失敗しました");
 
