@@ -1,43 +1,150 @@
 [
-  { "handle": "@StrawberryPrince", "name": "すとぷり（公式）" },
-  { "id": "UCdSjJIj-twUjjCFHYUs40gw", "name": "すとぷり（公式サブ）" },
-  { "handle": "@riinukun", "name": "莉犬" },
-  { "handle": "@satoniya_", "name": "さとみ" },
-  { "handle": "@colon56n_stpr", "name": "ころん" },
-  { "handle": "@jeltooi", "name": "ジェル" },
-  { "handle": "@root_stpr", "name": "るぅと" },
-  { "handle": "@Nanamori_STPR", "name": "ななもり。" },
-
-  { "handle": "@Knight_X_info", "name": "騎士X（公式）" },
-  { "id": "UC8yjkVmGKbonpskqWlwgrsQ", "name": "しゆん" },
-  { "id": "UCEA8Umn4azMfY2-qic1lCOA", "name": "タケヤキ翔" },
-  { "id": "UCcXLn5VrLd5EbXJ-Z1E8xCQ", "name": "ばぁう" },
-  { "id": "UCH4yRBPH2pDUjPeqomx8CTQ", "name": "てるとくん" },
-
-  { "id": "UCSC4jWZXjX2EjEHQnqGEmVg", "name": "AMPTAKxCOLORS（公式）" },
-  { "id": "UCtBWXrQqfd5EaVbhezbxopg", "name": "からつけあっきぃ" },
-  { "id": "UCnXvbSMrmWH9Izx_7fKA7fg", "name": "まぜ太" },
-  { "id": "UC_LS7mBxC0zL9Ot0gaU26Lw", "name": "ぷりっつ" },
-  { "id": "UC2j1I4dzlC5M7EkFiDmv88g", "name": "ちぐさくん" },
-  { "id": "UChq4YZC0_DzK1-s3ldaj1fw", "name": "あっと" },
-  { "id": "UCfoJSiOJGvUTG30Gp554OBw", "name": "けちゃ" },
-
-  { "handle": "@mtor_info", "name": "めておら（公式）" },
-  { "handle": "@mtor_shion", "name": "心音" },
-  { "handle": "@mtor_rose", "name": "ロゼ" },
-  { "handle": "@mtor_lapis", "name": "Lapis" },
-  { "handle": "@mtor_melt", "name": "メルト・ダ・テンシ" },
-  { "handle": "@mtor_mikasa", "name": "みかさくん" },
-  { "handle": "@mtor_light", "name": "明雷らいと" },
-
-  { "handle": "@Sneaker_Step", "name": "すにすて（公式）" },
-  { "handle": "@nishiki1225", "name": "にしき" },
-  { "handle": "@_raokun_", "name": "らお" },
-  { "handle": "@daiquiri_ch", "name": "だいきり" },
-  { "handle": "@tcbnwst-", "name": "たちばな" },
-  { "handle": "@utut_2525", "name": "ゆたくん" },
-  { "handle": "@yanato_desu", "name": "やなと" },
-  { "handle": "@osadeikinoko", "name": "おさでい" },
-
-  { "handle": "@STPR_inc", "name": "STPR inc.（会社公式）" }
+  {
+    "handle": "@StrawberryPrince",
+    "name": "すとぷり（公式）"
+  },
+  {
+    "id": "UCdSjJIj-twUjjCFHYUs40gw",
+    "name": "すとぷり（公式サブ）"
+  },
+  {
+    "handle": "@riinukun",
+    "name": "莉犬"
+  },
+  {
+    "handle": "@satoniya_",
+    "name": "さとみ"
+  },
+  {
+    "handle": "@colon56n_stpr",
+    "name": "ころん"
+  },
+  {
+    "handle": "@jeltooi",
+    "name": "ジェル"
+  },
+  {
+    "handle": "@root_stpr",
+    "name": "るぅと"
+  },
+  {
+    "handle": "@Nanamori_STPR",
+    "name": "ななもり。"
+  },
+  {
+    "handle": "@Knight_X_info",
+    "name": "騎士X（公式）"
+  },
+  {
+    "id": "UC8yjkVmGKbonpskqWlwgrsQ",
+    "name": "しゆん"
+  },
+  {
+    "id": "UCEA8Umn4azMfY2-qic1lCOA",
+    "name": "タケヤキ翔"
+  },
+  {
+    "id": "UCcXLn5VrLd5EbXJ-Z1E8xCQ",
+    "name": "ばぁう"
+  },
+  {
+    "id": "UCH4yRBPH2pDUjPeqomx8CTQ",
+    "name": "てるとくん"
+  },
+  {
+    "id": "UCSC4jWZXjX2EjEHQnqGEmVg",
+    "name": "AMPTAKxCOLORS（公式）"
+  },
+  {
+    "id": "UCtBWXrQqfd5EaVbhezbxopg",
+    "name": "からつけあっきぃ"
+  },
+  {
+    "id": "UCnXvbSMrmWH9Izx_7fKA7fg",
+    "name": "まぜ太"
+  },
+  {
+    "id": "UC_LS7mBxC0zL9Ot0gaU26Lw",
+    "name": "ぷりっつ"
+  },
+  {
+    "id": "UC2j1I4dzlC5M7EkFiDmv88g",
+    "name": "ちぐさくん"
+  },
+  {
+    "id": "UChq4YZC0_DzK1-s3ldaj1fw",
+    "name": "あっと"
+  },
+  {
+    "id": "UCfoJSiOJGvUTG30Gp554OBw",
+    "name": "けちゃ"
+  },
+  {
+    "handle": "@mtor_info",
+    "name": "めておら（公式）"
+  },
+  {
+    "handle": "@mtor_shion",
+    "name": "心音"
+  },
+  {
+    "handle": "@mtor_rose",
+    "name": "ロゼ"
+  },
+  {
+    "handle": "@mtor_lapis",
+    "name": "Lapis"
+  },
+  {
+    "handle": "@mtor_melt",
+    "name": "メルト・ダ・テンシ"
+  },
+  {
+    "handle": "@mtor_mikasa",
+    "name": "みかさくん"
+  },
+  {
+    "handle": "@mtor_light",
+    "name": "明雷らいと"
+  },
+  {
+    "handle": "@Sneaker_Step",
+    "name": "すにすて（公式）"
+  },
+  {
+    "handle": "@nishiki1225",
+    "name": "にしき"
+  },
+  {
+    "handle": "@_raokun_",
+    "name": "らお"
+  },
+  {
+    "handle": "@daiquiri_ch",
+    "name": "だいきり"
+  },
+  {
+    "handle": "@tcbnwst-",
+    "name": "たちばな"
+  },
+  {
+    "handle": "@utut_2525",
+    "name": "ゆたくん"
+  },
+  {
+    "handle": "@yanato_desu",
+    "name": "やなと"
+  },
+  {
+    "handle": "@osadeikinoko",
+    "name": "おさでい"
+  },
+  {
+    "handle": "@STPR_inc",
+    "name": "STPR inc.（会社公式）"
+  },
+  {
+    "id": "UCH-SLA_jpPhM2lzdZjZDxjQ",
+    "name": "音ノ瀬らこ"
+  }
 ]
