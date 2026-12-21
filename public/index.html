@@ -21,8 +21,10 @@
   h2 { font-size:15px; margin:20px 0 6px; padding-bottom:4px; border-bottom:1px solid var(--line); }
   h2.live { color:var(--live); }
   h3 { font-size:13px; color:var(--sub); margin:14px 0 4px; font-weight:600; }
-  a.row { display:block; text-decoration:none; color:inherit; background:var(--card);
+  a.row { display:flex; gap:10px; align-items:flex-start; text-decoration:none; color:inherit; background:var(--card);
     border:1px solid var(--line); border-radius:12px; padding:9px 12px; margin:6px 0; }
+  .thumb { width:112px; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:#ddd; flex:none; }
+  .body { min-width:0; flex:1; }
   .time { font-weight:700; font-variant-numeric: tabular-nums; }
   .ch { color:var(--sub); font-size:13px; }
   .title { display:block; margin-top:1px; word-break:break-word; }
@@ -56,9 +58,11 @@ function esc(s) {
 }
 function row(it, timeText, badge) {
   const sb = it.song ? '<span class="badge song">🎤歌</span>' : "";
-  return `<a class="row${it.song ? " song" : ""}" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.id)}" target="_blank" rel="noopener">
-    <span class="time">${badge || ""}${sb}${timeText}</span> <span class="ch">${esc(it.channel)}</span>
-    <span class="title">${esc(it.title)}</span></a>`;
+  const id = encodeURIComponent(it.id);
+  return `<a class="row${it.song ? " song" : ""}" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">
+    <img class="thumb" src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">
+    <span class="body"><span class="time">${badge || ""}${sb}${timeText}</span> <span class="ch">${esc(it.channel)}</span>
+    <span class="title">${esc(it.title)}</span></span></a>`;
 }
 function dayLabel(d) {
   const today = new Date();
@@ -158,22 +162,22 @@ function render() {
     // ① 歌（歌枠・歌ってみた）を最優先で一番上に
     const sLive = data.live.filter(isSong);
     const sUp = data.upcoming.filter(isSong);
-    html += `<h2 class="song">🎤 歌枠・歌ってみた</h2>`;
     const sArc = data.songArchive || [];
-    if (sLive.length || sUp.length || sArc.length || data.newSongs.length) {
-      if (sLive.length) html += sLive.map(liveRow).join("");
+    html += `<h2 class="song">🎤 歌枠（ライブ）</h2>`;
+    if (sLive.length || sUp.length || sArc.length) {
+      if (sLive.length) html += `<h3>配信中</h3>` + sLive.map(liveRow).join("");
       if (sUp.length) html += dayRows(sUp);
       if (sArc.length) {
         html += `<h3>歌枠アーカイブ（7日以内）</h3>`;
         html += sArc.map((it) => row(it, dateTime.format(new Date(it.actualEnd)) + " 終了")).join("");
       }
-      if (data.newSongs.length) {
-        html += `<h3>新着の歌ってみた（7日以内）</h3>`;
-        html += data.newSongs.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("");
-      }
     } else {
-      html += `<div class="empty">歌枠の予定・新着はありません</div>`;
+      html += `<div class="empty">歌枠の予定・アーカイブはありません</div>`;
     }
+    html += `<h2 class="song">🎵 歌ってみた（動画・7日以内）</h2>`;
+    html += data.newSongs.length
+      ? data.newSongs.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("")
+      : `<div class="empty">新着はありません</div>`;
 
     // ② その他の配信（「歌だけ」オンのときは出さない）
     if (!songOnly) {
