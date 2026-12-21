@@ -114,6 +114,9 @@ async function collect(env, from, to) {
   const videos7 = [];
   const newSongs = [];
 
+  const thumbOf = (v) =>
+    v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url || "";
+
   for (const v of videos) {
     // songOnly のチャンネルは、歌関係（歌枠・歌ってみた・MV/新曲など）以外を捨てる
     if (songOnlyIds.has(v.snippet.channelId) && !SONG_RE.test(v.snippet.title)) continue;
@@ -130,6 +133,7 @@ async function collect(env, from, to) {
           id: v.id,
           title: v.snippet.title,
           channel: v.snippet.channelTitle,
+          thumb: thumbOf(v),
           publishedAt: pub,
           song: true,
         });
@@ -139,7 +143,7 @@ async function collect(env, from, to) {
         now - new Date(pub).getTime() < VIDEO_DAYS * 86400000 &&
         isoSec(v.contentDetails?.duration) > 60 // ショート動画は除く
       ) {
-        videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, publishedAt: pub });
+        videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: thumbOf(v), publishedAt: pub });
       }
       continue;
     }
@@ -147,8 +151,7 @@ async function collect(env, from, to) {
       id: v.id,
       title: v.snippet.title,
       channel: v.snippet.channelTitle,
-      thumb:
-        v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url || "",
+      thumb: thumbOf(v),
       scheduledStart: d.scheduledStartTime || null,
       actualStart: d.actualStartTime || null,
       actualEnd: d.actualEndTime || null,
@@ -161,7 +164,7 @@ async function collect(env, from, to) {
       // プレミア公開の歌ってみたは「動画」として扱う（公開中は新着、公開前は公開予定）
       if (state === "live") {
         newSongs.push({
-          id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle,
+          id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb,
           publishedAt: item.actualStart || v.snippet.publishedAt, song: true,
         });
       } else if (item.scheduledStart) {
@@ -179,7 +182,7 @@ async function collect(env, from, to) {
         // プレミア公開の歌ってみたは「動画」として新着側へ
         const pub = v.snippet.publishedAt;
         if (pub && now - new Date(pub).getTime() < NEW_SONG_DAYS * 86400000) {
-          newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, publishedAt: pub, song: true });
+          newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub, song: true });
         }
       } else if (item.song && age < NEW_SONG_DAYS * 86400000) songArchive.push(item);
       else if (!item.song && age < RECENT_END_HOURS * 3600 * 1000) ended.push(item);
