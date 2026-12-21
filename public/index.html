@@ -141,12 +141,15 @@ function render() {
     const liveRow = (it) => row(it, fmtTime.format(startOf(it)) + " 開始", '<span class="badge">LIVE</span>');
     const dayRows = (list) => {
       let out = "", last = "";
+      const undated = list.filter((it) => !it.scheduledStart);
+      list = list.filter((it) => it.scheduledStart);
       for (const it of list) {
         const d = new Date(it.scheduledStart);
         const key = ymd(d);
         if (key !== last) { out += `<h3>${dayLabel(d)}</h3>`; last = key; }
         out += row(it, fmtTime.format(d));
       }
+      if (undated.length) out += `<h3>日時未定</h3>` + undated.map((it) => row(it, "未定")).join("");
       return out;
     };
     const dateTime = new Intl.DateTimeFormat("ja-JP", { timeZone: tz, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
