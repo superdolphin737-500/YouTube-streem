@@ -136,9 +136,12 @@ async function collect(env, from, to) {
       song: SONG_RE.test(v.snippet.title),
     };
     const state = v.snippet.liveBroadcastContent; // live / upcoming / none
-    if (state === "live") live.push(item);
-    else if (state === "upcoming") upcoming.push(item);
-    else if (
+    if (state === "live" && !item.actualEnd) live.push(item);
+    else if (state === "upcoming" && !item.actualEnd) {
+      // 開始日時なしの待機所や、30日以上先のフリーチャット枠などは予定として扱わない
+      const t = item.scheduledStart ? new Date(item.scheduledStart).getTime() : NaN;
+      if (!isNaN(t) && t - now < 30 * 86400000) upcoming.push(item);
+    } else if (
       item.actualEnd &&
       now - new Date(item.actualEnd).getTime() < RECENT_END_HOURS * 3600 * 1000
     ) {
