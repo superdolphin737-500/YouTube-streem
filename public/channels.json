@@ -1,4 +1,8 @@
 [
-  "@YouTubeJapan",
-  { "handle": "@example", "name": "表示名を変えたいときはこの形" }
+  { "handle": "@StrawberryPrince", "name": "すとぷり" },
+  { "handle": "@Knight_X_info", "name": "騎士X" },
+  { "handle": "@AMPTAKxCOLORS", "name": "AMPTAKxCOLORS" },
+  { "handle": "@mtor_info", "name": "めておら" },
+  { "handle": "@Sneaker_Step", "name": "すにすて" },
+  { "handle": "@STPR_inc", "name": "STPR inc.（会社公式）" }
 ]
