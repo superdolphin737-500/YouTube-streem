@@ -15,7 +15,7 @@
 
 const TTL = 3 * 24 * 3600; // 通知済みの記憶は3日
 const CHUNK = 10; // /api/streams は1回に最大10チャンネル
-const CHANNELS = 48; // channels.json の件数。増えたらここも増やす（多めでも空振りするだけ）
+const CHANNELS_FALLBACK = 60; // channels.json の件数が取れないときの上限（多めでも空振りするだけ）
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const json = (body, status = 200) =>
@@ -39,7 +39,13 @@ async function fetchBoard(env) {
   const merged = { live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], videos: [], newSongs: [], errors: [] };
   const seen = new Set();
   let okChunks = 0;
-  for (let from = 0; from < CHANNELS; from += CHUNK) {
+  // チャンネル数は youtube-streem の channels.json から数える（増減に自動で追従）
+  let total = CHANNELS_FALLBACK;
+  try {
+    const cr = await env.BOARD.fetch(new Request("https://board.local/channels.json"));
+    if (cr.ok) total = (await cr.json()).length;
+  } catch (e) {}
+  for (let from = 0; from < total; from += CHUNK) {
     const res = await env.BOARD.fetch(
       new Request(`https://board.local/api/streams?from=${from}&to=${from + CHUNK}`)
     );

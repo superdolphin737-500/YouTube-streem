@@ -190,5 +190,20 @@
   {
     "id": "UC8NZiqKx6fsDT3AVcMiVFyA",
     "name": "犬山たまき"
+  },
+  {
+    "handle": "@amenokosame",
+    "name": "雨乃こさめ【シクフォニ】",
+    "songOnly": true
+  },
+  {
+    "handle": "@sixfonia",
+    "name": "シクフォニ【SIXFONIA】",
+    "songOnly": true
+  },
+  {
+    "handle": "@nema-ch",
+    "name": "ねま",
+    "songOnly": true
   }
 ]
