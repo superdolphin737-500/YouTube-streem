@@ -106,6 +106,7 @@ async function collect(env, from, to) {
   const upcoming = [];
   const ended = [];
   const songArchive = [];
+  const videoUpcoming = [];
   const newSongs = [];
 
   for (const v of videos) {
@@ -140,7 +141,19 @@ async function collect(env, from, to) {
       song: SONG_RE.test(v.snippet.title),
     };
     const state = v.snippet.liveBroadcastContent; // live / upcoming / none
-    if (state === "live" && !item.actualEnd) live.push(item);
+    const isPremiere =
+      item.song && COVER_RE.test(v.snippet.title) && !SONG_LIVE_RE.test(v.snippet.title);
+    if (isPremiere && !item.actualEnd && (state === "live" || state === "upcoming")) {
+      // プレミア公開の歌ってみたは「動画」として扱う（公開中は新着、公開前は公開予定）
+      if (state === "live") {
+        newSongs.push({
+          id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle,
+          publishedAt: item.actualStart || v.snippet.publishedAt, song: true,
+        });
+      } else if (item.scheduledStart) {
+        videoUpcoming.push(item);
+      }
+    } else if (state === "live" && !item.actualEnd) live.push(item);
     else if (state === "upcoming" && !item.actualEnd) {
       // 開始日時なしの待機所や、30日以上先のフリーチャット枠などは予定として扱わない
       const t = item.scheduledStart ? new Date(item.scheduledStart).getTime() : NaN;
@@ -168,7 +181,7 @@ async function collect(env, from, to) {
   songArchive.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
 
-  return { updatedAt: new Date().toISOString(), live, upcoming, ended, songArchive, newSongs, errors };
+  return { updatedAt: new Date().toISOString(), live, upcoming, ended, songArchive, videoUpcoming, newSongs, errors };
 }
 
 async function handleStreams(request, env) {

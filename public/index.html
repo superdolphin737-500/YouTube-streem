@@ -92,14 +92,14 @@ async function fetchAll() {
     );
   }
   const results = await Promise.allSettled(jobs);
-  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], songArchive: [], newSongs: [], errors: [] };
+  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], newSongs: [], errors: [] };
   const seen = new Set();
   for (const r of results) {
     if (r.status === "rejected") {
       merged.errors.push({ channel: "（一部のグループ）", message: String(r.reason.message || r.reason) });
       continue;
     }
-    for (const key of ["live", "upcoming", "ended", "songArchive", "newSongs"]) {
+    for (const key of ["live", "upcoming", "ended", "songArchive", "videoUpcoming", "newSongs"]) {
       for (const it of r.value[key]) {
         if (seen.has(it.id)) continue;
         seen.add(it.id);
@@ -113,6 +113,7 @@ async function fetchAll() {
   merged.upcoming.sort((a, b) => start(a) - start(b));
   merged.newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
   merged.songArchive.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
+  merged.videoUpcoming.sort((a, b) => new Date(a.scheduledStart) - new Date(b.scheduledStart));
   merged.ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   if (results.every((r) => r.status === "rejected")) {
     throw new Error(merged.errors[0]?.message || "取得に失敗しました");
@@ -175,6 +176,11 @@ function render() {
       html += `<div class="empty">歌枠の予定・アーカイブはありません</div>`;
     }
     html += `<h2 class="song">🎵 歌ってみた（動画・7日以内）</h2>`;
+    const vUp = data.videoUpcoming || [];
+    if (vUp.length) {
+      html += `<h3>公開予定（プレミア）</h3>`;
+      html += vUp.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join("");
+    }
     html += data.newSongs.length
       ? data.newSongs.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("")
       : `<div class="empty">新着はありません</div>`;
