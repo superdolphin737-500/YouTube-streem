@@ -128,6 +128,7 @@ async function collect(env, from, to, given, mode) {
 
   const thumbOf = (v) =>
     v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url || "";
+  const durOf = (v) => { const d = isoSec(v.contentDetails?.duration); return d > 0 ? d : null; };
 
 
   // プレミア公開かどうか。歌ってみた系タイトルに加え、非歌でも判定する。
@@ -177,6 +178,7 @@ async function collect(env, from, to, given, mode) {
           thumb: thumbOf(v),
           publishedAt: pub,
           song: true,
+          duration: durOf(v),
         });
       } else if (
         !SONG_RE.test(v.snippet.title) &&
@@ -184,7 +186,7 @@ async function collect(env, from, to, given, mode) {
         now - new Date(pub).getTime() < VIDEO_DAYS * 86400000 &&
         isoSec(v.contentDetails?.duration) > 60 // ショート動画は除く
       ) {
-        videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: thumbOf(v), publishedAt: pub });
+        videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: thumbOf(v), publishedAt: pub, duration: durOf(v) });
       }
       continue;
     }
@@ -197,6 +199,7 @@ async function collect(env, from, to, given, mode) {
       actualStart: d.actualStartTime || null,
       actualEnd: d.actualEndTime || null,
       song: SONG_RE.test(v.snippet.title),
+      duration: durOf(v),
     };
     const state = v.snippet.liveBroadcastContent; // live / upcoming / none
     const isPremiere = isPremiereVideo(v);
@@ -207,10 +210,10 @@ async function collect(env, from, to, given, mode) {
         if (item.song) {
           newSongs.push({
             id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb,
-            publishedAt: pub, song: true,
+            publishedAt: pub, song: true, duration: durOf(v),
           });
         } else {
-          videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub });
+          videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub, duration: durOf(v) });
         }
       } else if (item.scheduledStart) {
         videoUpcoming.push(item);
@@ -228,10 +231,10 @@ async function collect(env, from, to, given, mode) {
         if (item.song) {
           const pub = v.snippet.publishedAt;
           if (pub && now - new Date(pub).getTime() < NEW_SONG_DAYS * 86400000) {
-            newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub, song: true });
+            newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub, song: true, duration: durOf(v) });
           }
         } else if (age < VIDEO_DAYS * 86400000 && isoSec(v.contentDetails?.duration) > 60) {
-          videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: item.actualEnd });
+          videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: item.actualEnd, duration: durOf(v) });
         }
       } else if (item.song && age < NEW_SONG_DAYS * 86400000) songArchive.push(item);
       else if (!item.song && age < RECENT_END_HOURS * 3600 * 1000) ended.push(item);
