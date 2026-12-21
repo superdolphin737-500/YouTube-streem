@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>配信予定</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fafafa; --fg:#1c1c1e; --sub:#6b6b70; --line:#e3e3e6; --card:#fff; --live:#e5322d; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111113; --fg:#f2f2f4; --sub:#9a9aa1; --line:#2a2a2e; --card:#1a1a1d; --live:#ff5a55; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+    font:16px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) 14px 40px; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+  h1 { font-size:20px; margin:0; }
+  button { font:inherit; background:var(--card); color:var(--fg); border:1px solid var(--line);
+    border-radius:10px; padding:6px 12px; }
+  .meta { color:var(--sub); font-size:13px; margin-bottom:12px; }
+  h2 { font-size:15px; margin:20px 0 6px; padding-bottom:4px; border-bottom:1px solid var(--line); }
+  h2.live { color:var(--live); }
+  h3 { font-size:13px; color:var(--sub); margin:14px 0 4px; font-weight:600; }
+  a.row { display:block; text-decoration:none; color:inherit; background:var(--card);
+    border:1px solid var(--line); border-radius:12px; padding:9px 12px; margin:6px 0; }
+  .time { font-weight:700; font-variant-numeric: tabular-nums; }
+  .ch { color:var(--sub); font-size:13px; }
+  .title { display:block; margin-top:1px; word-break:break-word; }
+  .badge { display:inline-block; background:var(--live); color:#fff; font-size:11px; font-weight:700;
+    padding:1px 7px; border-radius:99px; margin-right:6px; vertical-align:1px; }
+  .empty, .err { color:var(--sub); font-size:14px; padding:6px 0; }
+  .err.bad { color:var(--live); }
+</style>
+</head>
+<body>
+<header>
+  <h1>配信予定</h1>
+  <button id="reload">更新</button>
+</header>
+<div class="meta" id="meta">読み込み中…</div>
+<main id="main"></main>
+
+<script>
+const tz = "Asia/Tokyo";
+const fmtTime = new Intl.DateTimeFormat("ja-JP", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
+const fmtDay = new Intl.DateTimeFormat("ja-JP", { timeZone: tz, month: "numeric", day: "numeric", weekday: "short" });
+const ymd = (d) => new Intl.DateTimeFormat("sv-SE", { timeZone: tz }).format(d); // YYYY-MM-DD
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function row(it, timeText, badge) {
+  return `<a class="row" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.id)}" target="_blank" rel="noopener">
+    <span class="time">${badge || ""}${timeText}</span> <span class="ch">${esc(it.channel)}</span>
+    <span class="title">${esc(it.title)}</span></a>`;
+}
+function dayLabel(d) {
+  const today = new Date();
+  const tomorrow = new Date(Date.now() + 86400000);
+  if (ymd(d) === ymd(today)) return "今日";
+  if (ymd(d) === ymd(tomorrow)) return "明日";
+  return fmtDay.format(d);
+}
+
+async function load() {
+  const meta = document.getElementById("meta");
+  const main = document.getElementById("main");
+  meta.textContent = "読み込み中…";
+  try {
+    const res = await fetch("/api/streams");
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "取得に失敗しました");
+
+    let html = "";
+
+    html += `<h2 class="live">配信中</h2>`;
+    html += data.live.length
+      ? data.live.map((it) => row(it, fmtTime.format(new Date(it.actualStart || it.scheduledStart)) + " 開始", '<span class="badge">LIVE</span>')).join("")
+      : `<div class="empty">今はありません</div>`;
+
+    html += `<h2>これから</h2>`;
+    if (data.upcoming.length) {
+      let last = "";
+      for (const it of data.upcoming) {
+        const d = new Date(it.scheduledStart);
+        const key = ymd(d);
+        if (key !== last) { html += `<h3>${dayLabel(d)}</h3>`; last = key; }
+        html += row(it, fmtTime.format(d));
+      }
+    } else {
+      html += `<div class="empty">予定はありません</div>`;
+    }
+
+    if (data.ended.length) {
+      html += `<h2>終了（24時間以内）</h2>`;
+      html += data.ended.map((it) => row(it, fmtTime.format(new Date(it.actualEnd)) + " 終了")).join("");
+    }
+
+    if (data.errors.length) {
+      html += `<h2>取得できなかったチャンネル</h2>`;
+      html += data.errors.map((e) => `<div class="err bad">${esc(e.channel)}：${esc(e.message)}</div>`).join("");
+    }
+
+    main.innerHTML = html;
+    meta.textContent = "更新: " + fmtTime.format(new Date(data.updatedAt)) + "（最大10分前の情報）";
+  } catch (e) {
+    main.innerHTML = "";
+    meta.innerHTML = `<span class="err bad">${esc(e.message)}</span>`;
+  }
+}
+document.getElementById("reload").addEventListener("click", load);
+load();
+</script>
+</body>
+</html>

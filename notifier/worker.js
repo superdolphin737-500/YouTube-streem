@@ -1,0 +1,110 @@
+// 配信開始をTelegramに通知する見張り役（Cloudflare Workers + Cron）
+// 必要なもの:
+//   シークレット: YT_API_KEY / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
+//   変数:        SITE_URL（配信予定ページのURL。channels.json を読むため。末尾スラッシュなし）
+//                NOTIFY_BEFORE_MIN（任意。「始まる◯分前」も通知したいときだけ。例 15。空か0で無効）
+//   KV:          NOTIFIED（通知済みの配信IDを覚えておく）
+
+const API = "https://www.googleapis.com/youtube/v3";
+const TTL = 3 * 24 * 3600; // 通知済みの記憶は3日
+
+async function yt(path, params, key) {
+  const url = new URL(`${API}/${path}`);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  url.searchParams.set("key", key);
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+  return data;
+}
+
+async function uploadsOf(entry, env) {
+  const raw = typeof entry === "string" ? entry : entry.handle || entry.id;
+  if (!raw) throw new Error("チャンネル指定が空です");
+  if (/^UC[\w-]{22}$/.test(raw)) return "UU" + raw.slice(2);
+  const handle = raw.startsWith("@") ? raw : "@" + raw;
+  const cacheKey = "uploads:" + handle;
+  const cached = await env.NOTIFIED.get(cacheKey);
+  if (cached) return cached;
+  const data = await yt("channels", { part: "contentDetails", forHandle: handle }, env.YT_API_KEY);
+  const id = data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+  if (!id) throw new Error("見つかりません: " + handle);
+  await env.NOTIFIED.put(cacheKey, id, { expirationTtl: 30 * 24 * 3600 });
+  return id;
+}
+
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+async function telegram(env, text) {
+  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text, parse_mode: "HTML" }),
+  });
+  if (!res.ok) throw new Error("Telegram送信失敗: " + (await res.text()));
+}
+
+async function run(env) {
+  const siteRes = await fetch(`${env.SITE_URL}/channels.json`);
+  const channels = await siteRes.json();
+
+  const ids = [];
+  await Promise.all(
+    channels.map(async (entry) => {
+      try {
+        const uploads = await uploadsOf(entry, env);
+        const list = await yt("playlistItems", { part: "contentDetails", playlistId: uploads, maxResults: "15" }, env.YT_API_KEY);
+        for (const it of list.items || []) ids.push(it.contentDetails.videoId);
+      } catch (e) {
+        console.log("channel error", String(e.message || e));
+      }
+    })
+  );
+
+  const unique = [...new Set(ids)];
+  const videos = [];
+  for (let i = 0; i < unique.length; i += 50) {
+    const data = await yt("videos", { part: "snippet,liveStreamingDetails", id: unique.slice(i, i + 50).join(",") }, env.YT_API_KEY);
+    videos.push(...(data.items || []));
+  }
+
+  const before = Number(env.NOTIFY_BEFORE_MIN || 0);
+  const now = Date.now();
+  const fmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false });
+
+  for (const v of videos) {
+    if (!v.liveStreamingDetails) continue;
+    const state = v.snippet.liveBroadcastContent;
+    const link = `https://www.youtube.com/watch?v=${v.id}`;
+    const head = `<b>${esc(v.snippet.channelTitle)}</b>\n${esc(v.snippet.title)}\n${link}`;
+
+    if (state === "live") {
+      const key = "live:" + v.id;
+      if (await env.NOTIFIED.get(key)) continue;
+      await telegram(env, `🔴 配信開始\n${head}`);
+      await env.NOTIFIED.put(key, "1", { expirationTtl: TTL });
+    } else if (state === "upcoming" && before > 0) {
+      const start = new Date(v.liveStreamingDetails.scheduledStartTime).getTime();
+      const diffMin = (start - now) / 60000;
+      const key = "pre:" + v.id;
+      if (diffMin > 0 && diffMin <= before && !(await env.NOTIFIED.get(key))) {
+        await telegram(env, `⏰ ${fmt.format(new Date(start))} 開始予定（あと約${Math.ceil(diffMin)}分）\n${head}`);
+        await env.NOTIFIED.put(key, "1", { expirationTtl: TTL });
+      }
+    }
+  }
+}
+
+export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(run(env).catch((e) => console.log("run error", String(e.message || e))));
+  },
+  // ブラウザで開くと動作確認用のテスト通知が飛ぶ（/test）
+  async fetch(request, env) {
+    if (new URL(request.url).pathname === "/test") {
+      await telegram(env, "✅ 配信通知のテストです");
+      return new Response("テスト通知を送りました");
+    }
+    return new Response("stream-notifier");
+  },
+};
