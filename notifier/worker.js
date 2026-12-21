@@ -41,6 +41,7 @@ async function uploadsOf(entry, env) {
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function telegram(env, text) {
+  if (!env.TELEGRAM_BOT_TOKEN) return; // Telegramを使わない場合は何もしない
   const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -48,6 +49,8 @@ async function telegram(env, text) {
   });
   if (!res.ok) throw new Error("Telegram送信失敗: " + (await res.text()));
 }
+
+const state0 = (v) => v.snippet.liveBroadcastContent;
 
 async function run(env) {
   const siteRes = await fetch(`${env.SITE_URL}/channels.json`);
@@ -77,12 +80,14 @@ async function run(env) {
   const now = Date.now();
   const fmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false });
 
+  const feed = [];
   for (const v of videos) {
     const song = SONG_RE.test(v.snippet.title);
     // 歌ってみた（通常動画）の新着
     if (!v.liveStreamingDetails) {
       const pub = v.snippet.publishedAt ? new Date(v.snippet.publishedAt).getTime() : 0;
       if (song && now - pub < NEW_SONG_HOURS * 3600000) {
+        feed.push({ type: "cover", id: v.id, channel: v.snippet.channelTitle, title: v.snippet.title, at: v.snippet.publishedAt, url: `https://www.youtube.com/watch?v=${v.id}` });
         const key = "cover:" + v.id;
         if (!(await env.NOTIFIED.get(key))) {
           await telegram(env, `🎵 歌ってみた投稿\n<b>${esc(v.snippet.channelTitle)}</b>\n${esc(v.snippet.title)}\nhttps://www.youtube.com/watch?v=${v.id}`);
@@ -90,6 +95,10 @@ async function run(env) {
         }
       }
       continue;
+    }
+    if (song && (state0(v) === "live" || state0(v) === "upcoming")) {
+      const d = v.liveStreamingDetails;
+      feed.push({ type: state0(v), id: v.id, channel: v.snippet.channelTitle, title: v.snippet.title, at: d.actualStartTime || d.scheduledStartTime || null, url: `https://www.youtube.com/watch?v=${v.id}` });
     }
     // SONG_ONLY=1 なら歌以外の配信は通知しない
     if (env.SONG_ONLY === "1" && !song) continue;
@@ -113,8 +122,9 @@ async function run(env) {
       }
     }
   }
+  // 歌枠・歌ってみただけの一覧を保存（/songs で取り出せる。Museなどから読む用）
+  await env.NOTIFIED.put("songfeed", JSON.stringify({ updatedAt: new Date().toISOString(), items: feed }));
 }
-
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(run(env).catch((e) => console.log("run error", String(e.message || e))));
@@ -124,6 +134,10 @@ export default {
     if (new URL(request.url).pathname === "/test") {
       await telegram(env, "✅ 配信通知のテストです");
       return new Response("テスト通知を送りました");
+    }
+    if (new URL(request.url).pathname === "/songs") {
+      const raw = (await env.NOTIFIED.get("songfeed")) || '{"updatedAt":null,"items":[]}';
+      return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     }
     return new Response("stream-notifier");
   },
