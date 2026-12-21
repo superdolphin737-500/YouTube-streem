@@ -62,14 +62,54 @@ function dayLabel(d) {
   return fmtDay.format(d);
 }
 
+const CHUNK = 8; // 無料プランの「1回50リクエスト」制限対策：8チャンネルずつ並行して取得
+
+async function fetchAll() {
+  const chRes = await fetch("/channels.json", { cache: "no-store" });
+  const channels = await chRes.json();
+  const jobs = [];
+  for (let i = 0; i < channels.length; i += CHUNK) {
+    jobs.push(
+      fetch(`/api/streams?from=${i}&to=${i + CHUNK}`, { cache: "no-store" }).then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || "取得に失敗しました");
+        return d;
+      })
+    );
+  }
+  const results = await Promise.allSettled(jobs);
+  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], errors: [] };
+  const seen = new Set();
+  for (const r of results) {
+    if (r.status === "rejected") {
+      merged.errors.push({ channel: "（一部のグループ）", message: String(r.reason.message || r.reason) });
+      continue;
+    }
+    for (const key of ["live", "upcoming", "ended"]) {
+      for (const it of r.value[key]) {
+        if (seen.has(it.id)) continue;
+        seen.add(it.id);
+        merged[key].push(it);
+      }
+    }
+    merged.errors.push(...r.value.errors);
+  }
+  const start = (it) => new Date(it.actualStart || it.scheduledStart || 0);
+  merged.live.sort((a, b) => start(a) - start(b));
+  merged.upcoming.sort((a, b) => start(a) - start(b));
+  merged.ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
+  if (results.every((r) => r.status === "rejected")) {
+    throw new Error(merged.errors[0]?.message || "取得に失敗しました");
+  }
+  return merged;
+}
+
 async function load() {
   const meta = document.getElementById("meta");
   const main = document.getElementById("main");
   meta.textContent = "読み込み中…";
   try {
-    const res = await fetch("/api/streams", { cache: "no-store" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "取得に失敗しました");
+    const data = await fetchAll();
 
     let html = "";
 

@@ -55,10 +55,11 @@ async function resolveUploads(entry, key) {
   return result;
 }
 
-async function collect(env) {
+async function collect(env, from, to) {
   const key = env.YT_API_KEY;
   const chRes = await env.ASSETS.fetch(new Request("https://assets.local/channels.json"));
-  const channels = await chRes.json();
+  const all = await chRes.json();
+  const channels = all.slice(from, to);
 
   const errors = [];
   const videoIds = [];
@@ -71,7 +72,7 @@ async function collect(env) {
         const { uploads } = await resolveUploads(entry, key);
         const list = await yt(
           "playlistItems",
-          { part: "contentDetails", playlistId: uploads, maxResults: "15" },
+          { part: "contentDetails", playlistId: uploads, maxResults: "10" },
           key
         );
         for (const it of list.items || []) videoIds.push(it.contentDetails.videoId);
@@ -138,7 +139,10 @@ async function handleStreams(request, env) {
   }
   try {
     // 毎回YouTubeに問い合わせる（キャッシュなし）
-    return json(await collect(env), 200, 0);
+    const u = new URL(request.url);
+    const from = Math.max(0, Number(u.searchParams.get("from") || 0));
+    const to = Math.min(from + 10, Number(u.searchParams.get("to") || from + 10));
+    return json(await collect(env, from, to), 200, 0);
   } catch (e) {
     return json({ error: String(e.message || e) }, 502);
   }
