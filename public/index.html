@@ -18,6 +18,13 @@
   button { font:inherit; background:var(--card); color:var(--fg); border:1px solid var(--line);
     border-radius:10px; padding:6px 12px; }
   .meta { color:var(--sub); font-size:13px; margin-bottom:12px; }
+  #settings { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:10px 0; }
+  #settings input[type=text], #settings input[type=password] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; width:100%; box-sizing:border-box; margin:3px 0; }
+  #settings .chrow { display:flex; align-items:center; gap:8px; padding:4px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  #settings .chrow .nm { flex:1; min-width:0; word-break:break-all; }
+  #settings .chrow small { color:var(--sub); }
+  #settings button { font:inherit; padding:5px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); }
+  #settings .msg { margin:6px 0; font-size:13px; }
   h2 { font-size:15px; margin:20px 0 6px; padding-bottom:4px; border-bottom:1px solid var(--line); }
   h2.live { color:var(--live); }
   h3 { font-size:13px; color:var(--sub); margin:14px 0 4px; font-weight:600; }
@@ -42,9 +49,10 @@
 <body>
 <header>
   <h1>配信予定</h1>
-  <div class="tools"><button id="songOnly">🎤 歌だけ</button><button id="reload">更新</button><button id="force">⚡強制更新</button></div>
+  <div class="tools"><button id="songOnly">🎤 歌だけ</button><button id="reload">更新</button><button id="force">⚡強制更新</button><button id="gear">⚙ チャンネル</button></div>
 </header>
 <div class="meta" id="meta">読み込み中…</div>
+<div id="settings" hidden></div>
 <main id="main"></main>
 
 <script>
@@ -80,12 +88,18 @@ const CHUNK = 8; // 無料プランの「1回50リクエスト」制限対策：
 
 // 通常表示：Cloudflare側が15分おきに集めたスナップショットを読む（YouTube APIを使わない）。
 // config.json の boardUrl が空、または取得に失敗したときは、その場でYouTubeから取得する。
-async function fetchSnapshot() {
-  let boardUrl = "";
+let _boardUrl = null;
+async function getBoardUrl() {
+  if (_boardUrl !== null) return _boardUrl;
+  _boardUrl = "";
   try {
     const c = await fetch("/config.json", { cache: "no-store" });
-    if (c.ok) boardUrl = ((await c.json()).boardUrl || "").replace(/\/+$/, "");
+    if (c.ok) _boardUrl = ((await c.json()).boardUrl || "").replace(/\/+$/, "");
   } catch (e) {}
+  return _boardUrl;
+}
+async function fetchSnapshot() {
+  const boardUrl = await getBoardUrl();
   if (!boardUrl) return null;
   try {
     const r = await fetch(boardUrl + "/board", { cache: "no-store" });
@@ -95,6 +109,21 @@ async function fetchSnapshot() {
   } catch (e) {
     return null;
   }
+}
+// チャンネル一覧：設定画面で保存したもの（Cloudflare側）を優先、なければ channels.json
+async function loadChannels() {
+  const boardUrl = await getBoardUrl();
+  if (boardUrl) {
+    try {
+      const r = await fetch(boardUrl + "/channels", { cache: "no-store" });
+      if (r.ok) {
+        const list = await r.json();
+        if (Array.isArray(list)) return list;
+      }
+    } catch (e) {}
+  }
+  const r = await fetch("/channels.json", { cache: "no-store" });
+  return r.json();
 }
 async function fetchAll(force) {
   if (!force) {
@@ -106,12 +135,16 @@ async function fetchAll(force) {
 
 // 強制実行：その場でYouTubeから取り直す（APIの枠を使う）
 async function fetchLive() {
-  const chRes = await fetch("/channels.json", { cache: "no-store" });
-  const channels = await chRes.json();
+  const channels = await loadChannels();
   const jobs = [];
   for (let i = 0; i < channels.length; i += CHUNK) {
     jobs.push(
-      fetch(`/api/streams?from=${i}&to=${i + CHUNK}`, { cache: "no-store" }).then(async (r) => {
+      fetch("/api/streams", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ channels: channels.slice(i, i + CHUNK) }),
+        cache: "no-store",
+      }).then(async (r) => {
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || "取得に失敗しました");
         return d;
@@ -258,6 +291,80 @@ document.getElementById("reload").addEventListener("click", () => load(false));
 document.getElementById("force").addEventListener("click", () => {
   if (confirm("YouTubeから今すぐ取り直します（APIの枠を使います）。実行しますか？")) load(true);
 });
+// ---- チャンネル設定（サイト上で追加・削除・「歌だけ」切り替え）----
+const settingsEl = document.getElementById("settings");
+let chList = [];
+const tokenKey = "streamToken";
+const getTok = () => { try { return localStorage.getItem(tokenKey) || ""; } catch (e) { return ""; } };
+const setTok = (v) => { try { localStorage.setItem(tokenKey, v); } catch (e) {} };
+
+function parseChannelInput(s) {
+  s = (s || "").trim();
+  if (!s) return null;
+  let m = s.match(/youtube\.com\/channel\/(UC[\w-]{22})/);
+  if (m) return { id: m[1] };
+  m = s.match(/youtube\.com\/(@[^\/?#\s]+)/);
+  if (m) return { handle: decodeURIComponent(m[1]) };
+  if (/^UC[\w-]{22}$/.test(s)) return { id: s };
+  return { handle: s.startsWith("@") ? s : "@" + s };
+}
+function renderSettings(msg) {
+  const rows = chList.map((c, i) => `<div class="chrow">
+      <span class="nm">${esc(c.name || c.handle || c.id)} <small>${esc(c.handle || c.id)}</small></span>
+      <label><input type="checkbox" data-song="${i}" ${c.songOnly ? "checked" : ""}> 歌だけ</label>
+      <button data-del="${i}">✕</button></div>`).join("");
+  settingsEl.innerHTML = `
+    <div><b>チャンネル設定</b>（${chList.length}件）</div>
+    <div class="msg">${msg || ""}</div>
+    <div>
+      <input type="text" id="addIn" placeholder="追加：@ハンドル / チャンネルURL / UCから始まるID">
+      <input type="text" id="addName" placeholder="表示名（空でもOK）">
+      <label><input type="checkbox" id="addSong"> 歌だけ（歌枠・歌ってみた・MV/新曲のみ）</label>
+      <button id="addBtn">追加</button>
+    </div>
+    <div style="margin:8px 0">${rows || "（なし）"}</div>
+    <input type="password" id="tokIn" placeholder="保存用の合言葉（EVENT_TOKEN）" value="${esc(getTok())}">
+    <button id="saveBtn">保存する</button>`;
+  settingsEl.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { chList.splice(+b.dataset.del, 1); renderSettings("未保存の変更があります"); }));
+  settingsEl.querySelectorAll("[data-song]").forEach((b) => b.addEventListener("change", () => { const c = chList[+b.dataset.song]; if (b.checked) c.songOnly = true; else delete c.songOnly; renderSettings("未保存の変更があります"); }));
+  document.getElementById("addBtn").addEventListener("click", () => {
+    const p = parseChannelInput(document.getElementById("addIn").value);
+    if (!p) return;
+    const name = document.getElementById("addName").value.trim();
+    const entry = { ...p, name };
+    if (document.getElementById("addSong").checked) entry.songOnly = true;
+    chList.push(entry);
+    renderSettings("未保存の変更があります");
+  });
+  document.getElementById("saveBtn").addEventListener("click", saveChannels);
+}
+async function saveChannels() {
+  const tok = document.getElementById("tokIn").value.trim();
+  setTok(tok);
+  const boardUrl = await getBoardUrl();
+  if (!boardUrl) return renderSettings("config.json の boardUrl が未設定です");
+  try {
+    const r = await fetch(boardUrl + "/channels", {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer " + tok },
+      body: JSON.stringify(chList),
+    });
+    const d = await r.json();
+    if (!r.ok) return renderSettings(`<span class="err bad">保存できませんでした：${esc(d.error || r.status)}</span>`);
+    renderSettings(`保存しました（${d.count}件）。取り直しているので、30秒ほど後に再読み込みしてください。`);
+    setTimeout(() => load(false), 30000);
+  } catch (e) {
+    renderSettings(`<span class="err bad">通信に失敗しました：${esc(e.message)}</span>`);
+  }
+}
+document.getElementById("gear").addEventListener("click", async () => {
+  if (!settingsEl.hidden) { settingsEl.hidden = true; return; }
+  settingsEl.hidden = false;
+  settingsEl.textContent = "読み込み中…";
+  try { chList = await loadChannels(); } catch (e) { chList = []; }
+  renderSettings("");
+});
+
 load(false);
 </script>
 </body>

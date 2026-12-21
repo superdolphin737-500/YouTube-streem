@@ -64,11 +64,15 @@ const SONG_LIVE_RE = /歌枠|歌配信|うた枠|うたわく|カラオケ|karao
 const VIDEO_DAYS = 7;
 const isoSec = (d) => { const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || ""); return m ? (+m[1]||0)*3600 + (+m[2]||0)*60 + (+m[3]||0) : -1; };
 
-async function collect(env, from, to) {
+async function collect(env, from, to, given) {
   const key = env.YT_API_KEY;
-  const chRes = await env.ASSETS.fetch(new Request("https://assets.local/channels.json"));
-  const all = await chRes.json();
-  const channels = all.slice(from, to);
+  let channels;
+  if (Array.isArray(given)) {
+    channels = given.slice(0, 10); // 呼び出し側が渡したチャンネル（1回10件まで）
+  } else {
+    const chRes = await env.ASSETS.fetch(new Request("https://assets.local/channels.json"));
+    channels = (await chRes.json()).slice(from, to);
+  }
 
   const errors = [];
   const videoIds = [];
@@ -208,6 +212,11 @@ async function handleStreams(request, env) {
   }
   try {
     // 毎回YouTubeに問い合わせる（キャッシュなし）
+    if (request.method === "POST") {
+      const body = await request.json();
+      if (!Array.isArray(body.channels)) return json({ error: "channels が必要です" }, 400);
+      return json(await collect(env, 0, 0, body.channels), 200, 0);
+    }
     const u = new URL(request.url);
     const from = Math.max(0, Number(u.searchParams.get("from") || 0));
     const to = Math.min(from + 10, Number(u.searchParams.get("to") || from + 10));

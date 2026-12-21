@@ -15,7 +15,6 @@
 
 const TTL = 3 * 24 * 3600; // 通知済みの記憶は3日
 const CHUNK = 10; // /api/streams は1回に最大10チャンネル
-const CHANNELS_FALLBACK = 60; // channels.json の件数が取れないときの上限（多めでも空振りするだけ）
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const json = (body, status = 200) =>
@@ -35,19 +34,48 @@ async function telegram(env, text) {
 }
 
 // 配信予定ボード（youtube-streem）の /api/streams を全チャンネル分集める
+// ---- チャンネル一覧。サイトの設定画面で編集した内容をKV "channels" に持つ。
+// 一度も保存していないときは、youtube-streem の channels.json（初期値）を使う。
+async function getChannels(env) {
+  const raw = await env.NOTIFIED.get("channels");
+  if (raw) {
+    try {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) return list;
+    } catch (e) {}
+  }
+  const cr = await env.BOARD.fetch(new Request("https://board.local/channels.json"));
+  if (!cr.ok) throw new Error("channels.json を取得できませんでした");
+  return cr.json();
+}
+
+function cleanChannels(list) {
+  if (!Array.isArray(list) || list.length > 200) throw new Error("チャンネル一覧の形式が正しくありません");
+  return list.map((e) => {
+    const handle = e && typeof e.handle === "string" ? e.handle.trim() : "";
+    const id = e && typeof e.id === "string" ? e.id.trim() : "";
+    const name = e && typeof e.name === "string" ? e.name.trim().slice(0, 80) : "";
+    if (id && /^UC[\w-]{22}$/.test(id)) return { id, name, ...(e.songOnly ? { songOnly: true } : {}) };
+    if (handle) {
+      const h = handle.startsWith("@") ? handle : "@" + handle;
+      return { handle: h, name, ...(e.songOnly ? { songOnly: true } : {}) };
+    }
+    throw new Error("handle か id が必要です: " + JSON.stringify(e).slice(0, 60));
+  });
+}
+
 async function fetchBoard(env) {
   const merged = { live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], videos: [], newSongs: [], errors: [] };
   const seen = new Set();
   let okChunks = 0;
-  // チャンネル数は youtube-streem の channels.json から数える（増減に自動で追従）
-  let total = CHANNELS_FALLBACK;
-  try {
-    const cr = await env.BOARD.fetch(new Request("https://board.local/channels.json"));
-    if (cr.ok) total = (await cr.json()).length;
-  } catch (e) {}
-  for (let from = 0; from < total; from += CHUNK) {
+  const channels = await getChannels(env);
+  for (let from = 0; from < channels.length; from += CHUNK) {
     const res = await env.BOARD.fetch(
-      new Request(`https://board.local/api/streams?from=${from}&to=${from + CHUNK}`)
+      new Request("https://board.local/api/streams", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ channels: channels.slice(from, from + CHUNK) }),
+      })
     );
     if (!res.ok) {
       merged.errors.push({ channel: `chunk ${from}`, message: `HTTP ${res.status}` });
@@ -222,14 +250,42 @@ const authorized = (request, env) => {
     request.headers.get("authorization") === `Bearer ${env.EVENT_TOKEN}`;
 };
 
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type",
+};
+
 export default {
   async scheduled(event, env, ctx) {
     // 1日2回のCronは新曲・歌ってみたの検知、それ以外（15分おき）は配信の検知
     const job = event.cron === "0 0,12 * * *" ? runReleases : run;
     ctx.waitUntil(job(env).catch((e) => console.log("run error", String(e.message || e))));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (path === "/channels") {
+      if (request.method === "GET") {
+        try {
+          const list = await getChannels(env);
+          return new Response(JSON.stringify(list), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
+        } catch (e) {
+          return new Response(JSON.stringify({ error: String(e.message || e) }), { status: 502, headers: { "content-type": "application/json", ...CORS } });
+        }
+      }
+      if (request.method === "PUT" || request.method === "POST") {
+        if (!authorized(request, env)) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json", ...CORS } });
+        try {
+          const list = cleanChannels(await request.json());
+          await env.NOTIFIED.put("channels", JSON.stringify(list));
+          ctx.waitUntil(run(env).catch((e) => console.log("run error", String(e.message || e)))); // 保存したらすぐ取り直す
+          return new Response(JSON.stringify({ ok: true, count: list.length }), { headers: { "content-type": "application/json", ...CORS } });
+        } catch (e) {
+          return new Response(JSON.stringify({ error: String(e.message || e) }), { status: 400, headers: { "content-type": "application/json", ...CORS } });
+        }
+      }
+    }
     if (path === "/songs") {
       const raw = (await env.NOTIFIED.get("songfeed")) || '{"updatedAt":null,"items":[]}';
       return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
