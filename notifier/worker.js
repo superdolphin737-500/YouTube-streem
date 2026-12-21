@@ -9,12 +9,13 @@
 //   EVENT_TOKEN（シークレット）… /events と /run の認証用。
 //   TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID（任意）… 設定するとTelegramにも送る。
 //
-// Cron は */15 * * * *（15分おき）。47チャンネル全件で約59ユニット/回、
+// Cron: */15 * * * *（15分おき・配信検知）と 0 0,12 * * *（日本時間9:00・21:00・新曲/歌ってみた検知）。
+//47チャンネル全件で約59ユニット/回、
 // 1日約5,700ユニット（上限10,000。ページ表示分と合わせて使う）。
 
 const TTL = 3 * 24 * 3600; // 通知済みの記憶は3日
 const CHUNK = 10; // /api/streams は1回に最大10チャンネル
-const CHANNELS = 47; // channels.json の件数。増えたらここも増やす（多めでも空振りするだけ）
+const CHANNELS = 48; // channels.json の件数。増えたらここも増やす（多めでも空振りするだけ）
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const json = (body, status = 200) =>
@@ -144,6 +145,58 @@ async function run(env) {
   return { baseline: false, newEvents: newEvents.length, live: board.live.length, upcoming: board.upcoming.length, errors: board.errors.length };
 }
 
+// ---- 新曲・オリジナル曲・歌ってみた（動画）の検知。ライブは含めない。
+// 頻度は低くてよいので、15分おきの検知とは別のCron（1日2回）で回す。
+const ORIGINAL_RE = /\bMV\b|M\/V|ミュージックビデオ|music video|official video|新曲|オリジナル曲|オリジナルソング/i;
+const REL_TTL = 8 * 24 * 3600; // 7日表示＋余裕
+
+async function runReleases(env) {
+  const board = await fetchBoard(env);
+  const now = new Date().toISOString();
+  const initialized = await env.NOTIFIED.get("rel_initialized");
+  const items = board.newSongs
+    .map((v) => ({
+      id: v.id, channel: v.channel, title: v.title, at: v.publishedAt,
+      kind: ORIGINAL_RE.test(v.title) ? "original" : "cover",
+      url: `https://www.youtube.com/watch?v=${v.id}`,
+    }))
+    .sort((a, b) => new Date(b.at) - new Date(a.at));
+  await env.NOTIFIED.put("releases", JSON.stringify({ updatedAt: now, items }));
+
+  const fresh = [];
+  for (const it of items) {
+    const key = "rel:" + it.id;
+    if (await env.NOTIFIED.get(key)) continue;
+    await env.NOTIFIED.put(key, "1", { expirationTtl: REL_TTL });
+    if (initialized) fresh.push(it);
+  }
+  if (!initialized) {
+    await env.NOTIFIED.put("rel_initialized", now); // 初回は基準を記録するだけ
+    return { baseline: true, items: items.length, errors: board.errors.length };
+  }
+  if (fresh.length) {
+    const raw = (await env.NOTIFIED.get("events")) || "[]";
+    const events = [
+      ...JSON.parse(raw),
+      ...fresh.map((it) => ({
+        eventId: "release:" + it.id, type: "release", kind: it.kind, videoId: it.id,
+        channel: it.channel, title: it.title, song: true, publishedAt: it.at,
+        url: it.url, detectedAt: now,
+      })),
+    ].slice(-200);
+    await env.NOTIFIED.put("events", JSON.stringify(events));
+    for (const it of fresh) {
+      try {
+        const head = it.kind === "original" ? "🎵 新曲・オリジナル曲" : "🎤 歌ってみた";
+        await telegram(env, `${head}\n<b>${esc(it.channel)}</b>\n${esc(it.title)}\n${it.url}`);
+      } catch (err) {
+        console.log("telegram error", String(err.message || err));
+      }
+    }
+  }
+  return { baseline: false, newReleases: fresh.length, items: items.length, errors: board.errors.length };
+}
+
 const authorized = (request, env) => {
   if (!env.EVENT_TOKEN) return false;
   const url = new URL(request.url);
@@ -153,13 +206,27 @@ const authorized = (request, env) => {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(run(env).catch((e) => console.log("run error", String(e.message || e))));
+    // 1日2回のCronは新曲・歌ってみたの検知、それ以外（15分おき）は配信の検知
+    const job = event.cron === "0 0,12 * * *" ? runReleases : run;
+    ctx.waitUntil(job(env).catch((e) => console.log("run error", String(e.message || e))));
   },
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === "/songs") {
       const raw = (await env.NOTIFIED.get("songfeed")) || '{"updatedAt":null,"items":[]}';
       return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if (path === "/releases") {
+      const raw = (await env.NOTIFIED.get("releases")) || '{"updatedAt":null,"items":[]}';
+      return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if (path === "/run-releases") {
+      if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+      try {
+        return json(await runReleases(env));
+      } catch (e) {
+        return json({ error: String(e.message || e) }, 502);
+      }
     }
     if (path === "/events") {
       if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
