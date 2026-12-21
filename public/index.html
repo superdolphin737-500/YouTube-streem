@@ -237,7 +237,7 @@ function render() {
       html += `<div class="empty">歌枠の予定・アーカイブはありません</div>`;
     }
     html += `<h2 class="song">🎵 歌ってみた・オリジナル曲（動画・7日以内）</h2>`;
-    const vUp = data.videoUpcoming || [];
+    const vUp = (data.videoUpcoming || []).filter((it) => it.song);
     if (vUp.length) {
       html += `<h3>公開予定（プレミア）</h3>`;
       html += vUp.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join("");
@@ -264,7 +264,12 @@ function render() {
     // ③ 歌以外の動画（過去1週間の投稿）
     if (!songOnly) {
       const vids = (data.videos || []).slice(0, 60);
+      const vUpOther = (data.videoUpcoming || []).filter((it) => !it.song);
       html += `<h2>🎬 動画（過去1週間）</h2>`;
+      if (vUpOther.length) {
+        html += `<h3>公開予定（プレミア）</h3>`;
+        html += vUpOther.map((it) => row(it, dateTime.format(new Date(it.scheduledStart)) + " 公開")).join("");
+      }
       html += vids.length
         ? vids.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("")
         : `<div class="empty">新着動画はありません</div>`;

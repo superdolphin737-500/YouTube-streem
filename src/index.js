@@ -129,19 +129,38 @@ async function collect(env, from, to, given, mode) {
   const thumbOf = (v) =>
     v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url || "";
 
+
+  // プレミア公開かどうか。歌ってみた系タイトルに加え、非歌でも判定する。
+  // 公開前・公開中のライブ配信は長さが0（P0D）だが、プレミアは動画の長さが入っている。
+  // 終了後は、実際の公開時間と動画の長さがほぼ一致するものをプレミアとみなす。
+  const isPremiereVideo = (v) => {
+    const d = v.liveStreamingDetails;
+    if (!d) return false;
+    const t = v.snippet.title;
+    if (SONG_RE.test(t) && COVER_RE.test(t) && !SONG_LIVE_RE.test(t)) return true;
+    const dur = isoSec(v.contentDetails?.duration);
+    if (!(dur > 0) || !d.scheduledStartTime) return false;
+    if (!d.actualEndTime) {
+      if (!d.actualStartTime) return true; // 公開前
+      // 公開中: 予定時刻どおりに始まっているものだけ（ライブ配信の誤判定を避ける）
+      return Math.abs(new Date(d.actualStartTime) - new Date(d.scheduledStartTime)) <= 120000;
+    }
+    if (!d.actualStartTime) return false;
+    const span = (new Date(d.actualEndTime) - new Date(d.actualStartTime)) / 1000;
+    return Math.abs(span - dur) <= 180;
+  };
+
   for (const v of videos) {
     // songOnly のチャンネルは、歌関係（歌枠・歌ってみた・MV/新曲など）以外を捨てる
     if (songOnlyIds.has(v.snippet.channelId) && !SONG_RE.test(v.snippet.title)) continue;
     const d = v.liveStreamingDetails;
     // liveOnly のチャンネルは、ライブ配信（枠）だけ残す。通常動画とプレミア公開の動画は捨てる
     if (liveOnlyIds.has(v.snippet.channelId)) {
-      const t = v.snippet.title;
-      if (!d || (SONG_RE.test(t) && COVER_RE.test(t) && !SONG_LIVE_RE.test(t))) continue;
+      if (!d || isPremiereVideo(v)) continue;
     }
-    // videoOnly のチャンネルは、ライブ配信を捨てる（プレミア公開の歌ってみたは動画として残す）
+    // videoOnly のチャンネルは、ライブ配信を捨てる（プレミア公開は歌・非歌とも動画として残す）
     if (videoOnlyIds.has(v.snippet.channelId)) {
-      const t = v.snippet.title;
-      if (d && !(SONG_RE.test(t) && COVER_RE.test(t) && !SONG_LIVE_RE.test(t))) continue;
+      if (d && !isPremiereVideo(v)) continue;
     }
     if (!d) {
       // 通常動画は対象外。ただし「歌ってみた」系の新着は拾う
@@ -180,15 +199,19 @@ async function collect(env, from, to, given, mode) {
       song: SONG_RE.test(v.snippet.title),
     };
     const state = v.snippet.liveBroadcastContent; // live / upcoming / none
-    const isPremiere =
-      item.song && COVER_RE.test(v.snippet.title) && !SONG_LIVE_RE.test(v.snippet.title);
+    const isPremiere = isPremiereVideo(v);
     if (isPremiere && !item.actualEnd && (state === "live" || state === "upcoming")) {
-      // プレミア公開の歌ってみたは「動画」として扱う（公開中は新着、公開前は公開予定）
+      // プレミア公開は「動画」として扱う（歌は新着、非歌は動画、公開前は公開予定）
       if (state === "live") {
-        newSongs.push({
-          id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb,
-          publishedAt: item.actualStart || v.snippet.publishedAt, song: true,
-        });
+        const pub = item.actualStart || v.snippet.publishedAt;
+        if (item.song) {
+          newSongs.push({
+            id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb,
+            publishedAt: pub, song: true,
+          });
+        } else {
+          videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub });
+        }
       } else if (item.scheduledStart) {
         videoUpcoming.push(item);
       }
@@ -200,11 +223,15 @@ async function collect(env, from, to, given, mode) {
     } else if (item.actualEnd) {
       const age = now - new Date(item.actualEnd).getTime();
       // 歌枠はアーカイブが残っているものを7日間、それ以外は従来どおり短時間だけ
-      if (item.song && COVER_RE.test(v.snippet.title) && !SONG_LIVE_RE.test(v.snippet.title)) {
-        // プレミア公開の歌ってみたは「動画」として新着側へ
-        const pub = v.snippet.publishedAt;
-        if (pub && now - new Date(pub).getTime() < NEW_SONG_DAYS * 86400000) {
-          newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub, song: true });
+      if (isPremiere) {
+        // プレミア公開が終わったら「動画」として出す（歌は新着、非歌は動画）
+        if (item.song) {
+          const pub = v.snippet.publishedAt;
+          if (pub && now - new Date(pub).getTime() < NEW_SONG_DAYS * 86400000) {
+            newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: pub, song: true });
+          }
+        } else if (age < VIDEO_DAYS * 86400000 && isoSec(v.contentDetails?.duration) > 60) {
+          videos7.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, thumb: item.thumb, publishedAt: item.actualEnd });
         }
       } else if (item.song && age < NEW_SONG_DAYS * 86400000) songArchive.push(item);
       else if (!item.song && age < RECENT_END_HOURS * 3600 * 1000) ended.push(item);
