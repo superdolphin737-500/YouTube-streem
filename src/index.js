@@ -58,6 +58,9 @@ async function resolveUploads(entry, key) {
 // 歌枠・歌ってみた系のタイトル判定（ページと通知で同じ正規表現を使う）
 const SONG_RE = /歌枠|歌ってみた|歌みた|うたってみた|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|cover|covered|【歌】|\[歌\]|弾き語り|歌唱/i;
 const NEW_SONG_DAYS = 7;
+// 「歌ってみた」系の題名で、歌枠っぽい語を含まないもの＝プレミア公開の動画として扱う
+const COVER_RE = /歌ってみた|歌みた|うたってみた|cover|covered/i;
+const SONG_LIVE_RE = /歌枠|歌配信|うた枠|うたわく|カラオケ|karaoke|singing|弾き語り|歌唱|【歌】|\[歌\]/i;
 
 async function collect(env, from, to) {
   const key = env.YT_API_KEY;
@@ -145,7 +148,13 @@ async function collect(env, from, to) {
     } else if (item.actualEnd) {
       const age = now - new Date(item.actualEnd).getTime();
       // 歌枠はアーカイブが残っているものを7日間、それ以外は従来どおり短時間だけ
-      if (item.song && age < NEW_SONG_DAYS * 86400000) songArchive.push(item);
+      if (item.song && COVER_RE.test(v.snippet.title) && !SONG_LIVE_RE.test(v.snippet.title)) {
+        // プレミア公開の歌ってみたは「動画」として新着側へ
+        const pub = v.snippet.publishedAt;
+        if (pub && now - new Date(pub).getTime() < NEW_SONG_DAYS * 86400000) {
+          newSongs.push({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, publishedAt: pub, song: true });
+        }
+      } else if (item.song && age < NEW_SONG_DAYS * 86400000) songArchive.push(item);
       else if (!item.song && age < RECENT_END_HOURS * 3600 * 1000) ended.push(item);
     }
   }
