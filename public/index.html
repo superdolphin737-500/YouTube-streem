@@ -88,14 +88,14 @@ async function fetchAll() {
     );
   }
   const results = await Promise.allSettled(jobs);
-  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], newSongs: [], errors: [] };
+  const merged = { updatedAt: new Date().toISOString(), live: [], upcoming: [], ended: [], songArchive: [], newSongs: [], errors: [] };
   const seen = new Set();
   for (const r of results) {
     if (r.status === "rejected") {
       merged.errors.push({ channel: "（一部のグループ）", message: String(r.reason.message || r.reason) });
       continue;
     }
-    for (const key of ["live", "upcoming", "ended", "newSongs"]) {
+    for (const key of ["live", "upcoming", "ended", "songArchive", "newSongs"]) {
       for (const it of r.value[key]) {
         if (seen.has(it.id)) continue;
         seen.add(it.id);
@@ -108,6 +108,7 @@ async function fetchAll() {
   merged.live.sort((a, b) => start(a) - start(b));
   merged.upcoming.sort((a, b) => start(a) - start(b));
   merged.newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+  merged.songArchive.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   merged.ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   if (results.every((r) => r.status === "rejected")) {
     throw new Error(merged.errors[0]?.message || "取得に失敗しました");
@@ -158,9 +159,14 @@ function render() {
     const sLive = data.live.filter(isSong);
     const sUp = data.upcoming.filter(isSong);
     html += `<h2 class="song">🎤 歌枠・歌ってみた</h2>`;
-    if (sLive.length || sUp.length || data.newSongs.length) {
+    const sArc = data.songArchive || [];
+    if (sLive.length || sUp.length || sArc.length || data.newSongs.length) {
       if (sLive.length) html += sLive.map(liveRow).join("");
       if (sUp.length) html += dayRows(sUp);
+      if (sArc.length) {
+        html += `<h3>歌枠アーカイブ（7日以内）</h3>`;
+        html += sArc.map((it) => row(it, dateTime.format(new Date(it.actualEnd)) + " 終了")).join("");
+      }
       if (data.newSongs.length) {
         html += `<h3>新着の歌ってみた（7日以内）</h3>`;
         html += data.newSongs.map((it) => row(it, dateTime.format(new Date(it.publishedAt)) + " 投稿")).join("");

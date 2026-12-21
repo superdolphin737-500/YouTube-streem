@@ -102,6 +102,7 @@ async function collect(env, from, to) {
   const live = [];
   const upcoming = [];
   const ended = [];
+  const songArchive = [];
   const newSongs = [];
 
   for (const v of videos) {
@@ -141,11 +142,11 @@ async function collect(env, from, to) {
       // 開始日時なしの待機所や、30日以上先のフリーチャット枠などは予定として扱わない
       const t = item.scheduledStart ? new Date(item.scheduledStart).getTime() : NaN;
       if (!isNaN(t) && t - now < 30 * 86400000) upcoming.push(item);
-    } else if (
-      item.actualEnd &&
-      now - new Date(item.actualEnd).getTime() < RECENT_END_HOURS * 3600 * 1000
-    ) {
-      ended.push(item);
+    } else if (item.actualEnd) {
+      const age = now - new Date(item.actualEnd).getTime();
+      // 歌枠はアーカイブが残っているものを7日間、それ以外は従来どおり短時間だけ
+      if (item.song && age < NEW_SONG_DAYS * 86400000) songArchive.push(item);
+      else if (!item.song && age < RECENT_END_HOURS * 3600 * 1000) ended.push(item);
     }
   }
 
@@ -155,9 +156,10 @@ async function collect(env, from, to) {
   live.sort(byStart);
   upcoming.sort(byStart);
   ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
+  songArchive.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
 
-  return { updatedAt: new Date().toISOString(), live, upcoming, ended, newSongs, errors };
+  return { updatedAt: new Date().toISOString(), live, upcoming, ended, songArchive, newSongs, errors };
 }
 
 async function handleStreams(request, env) {
