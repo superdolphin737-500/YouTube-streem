@@ -331,9 +331,6 @@ document.getElementById("force").addEventListener("click", () => {
 // ---- チャンネル設定（サイト上で追加・削除・「歌だけ」切り替え）----
 const settingsEl = document.getElementById("settings");
 let chList = [];
-const tokenKey = "streamToken";
-const getTok = () => { try { return localStorage.getItem(tokenKey) || ""; } catch (e) { return ""; } };
-const setTok = (v) => { try { localStorage.setItem(tokenKey, v); } catch (e) {} };
 
 function parseChannelInput(s) {
   s = (s || "").trim();
@@ -360,7 +357,6 @@ function renderSettings(msg) {
       <button id="addBtn">追加</button>
     </div>
     <div style="margin:8px 0">${rows || "（なし）"}</div>
-    <input type="password" id="tokIn" placeholder="保存用の合言葉（EVENT_TOKEN）" value="${esc(getTok())}">
     <button id="saveBtn">保存する</button>`;
   settingsEl.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { chList.splice(+b.dataset.del, 1); renderSettings("未保存の変更があります"); }));
   settingsEl.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("change", () => { const c = chList[+b.dataset.mode]; delete c.songOnly; delete c.liveOnly; delete c.videoOnly; if (b.value === "song") c.songOnly = true; if (b.value === "live") c.liveOnly = true; if (b.value === "video") c.videoOnly = true; renderSettings("未保存の変更があります"); }));
@@ -379,14 +375,12 @@ function renderSettings(msg) {
   document.getElementById("saveBtn").addEventListener("click", saveChannels);
 }
 async function saveChannels() {
-  const tok = document.getElementById("tokIn").value.trim();
-  setTok(tok);
   const boardUrl = await getBoardUrl();
   if (!boardUrl) return renderSettings("config.json の boardUrl が未設定です");
   try {
     const r = await fetch(boardUrl + "/channels", {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer " + tok },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(chList),
     });
     const d = await r.json();

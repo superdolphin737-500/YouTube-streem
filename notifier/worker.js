@@ -306,7 +306,7 @@ export default {
         }
       }
       if (request.method === "PUT" || request.method === "POST") {
-        if (!authorized(request, env)) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json", ...CORS } });
+        // 合言葉なしで保存できる（本人の希望。URLを知る人は誰でも書き換えられる）
         try {
           const list = cleanChannels(await request.json());
           await env.NOTIFIED.put("channels", JSON.stringify(list));
