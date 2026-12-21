@@ -64,7 +64,7 @@ const SONG_LIVE_RE = /歌枠|歌配信|うた枠|うたわく|カラオケ|karao
 const VIDEO_DAYS = 7;
 const isoSec = (d) => { const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || ""); return m ? (+m[1]||0)*3600 + (+m[2]||0)*60 + (+m[3]||0) : -1; };
 
-async function collect(env, from, to, given) {
+async function collect(env, from, to, given, mode) {
   const key = env.YT_API_KEY;
   let channels;
   if (Array.isArray(given)) {
@@ -76,6 +76,8 @@ async function collect(env, from, to, given) {
 
   const errors = [];
   const videoIds = [];
+  const liveMode = mode === "live"; // 配信の検知だけ（動画・新曲は取らない）
+  const resolved = {}; // @ハンドル → チャンネルID（呼び出し側が覚えておくと次から1ユニット節約できる）
   const songOnlyIds = new Set(); // 歌関係だけ取得するチャンネルのID
   const videoOnlyIds = new Set(); // 動画（歌ってみた・新曲・通常動画）だけ取得するチャンネルのID
   const liveOnlyIds = new Set(); // ライブ（配信・枠）だけ取得するチャンネルのID
@@ -85,7 +87,9 @@ async function collect(env, from, to, given) {
       const label =
         typeof entry === "string" ? entry : entry.name || entry.handle || entry.id;
       try {
+        if (liveMode && typeof entry === "object" && entry.videoOnly) return; // 動画だけのチャンネルは配信検知の対象外
         const { uploads } = await resolveUploads(entry, key);
+        if (typeof entry === "object" && entry.handle) resolved[entry.handle.toLowerCase()] = "UC" + uploads.slice(2);
         if (typeof entry === "object" && entry.songOnly) songOnlyIds.add("UC" + uploads.slice(2));
         if (typeof entry === "object" && entry.videoOnly) videoOnlyIds.add("UC" + uploads.slice(2));
         if (typeof entry === "object" && entry.liveOnly) liveOnlyIds.add("UC" + uploads.slice(2));
@@ -217,7 +221,10 @@ async function collect(env, from, to, given) {
   songArchive.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   newSongs.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
 
-  return { updatedAt: new Date().toISOString(), live, upcoming, ended, songArchive, videoUpcoming, videos: videos7, newSongs, errors };
+  if (liveMode) {
+    return { updatedAt: new Date().toISOString(), mode: "live", resolved, live, upcoming, ended, songArchive, errors };
+  }
+  return { updatedAt: new Date().toISOString(), resolved, live, upcoming, ended, songArchive, videoUpcoming, videos: videos7, newSongs, errors };
 }
 
 async function handleStreams(request, env) {
@@ -229,7 +236,7 @@ async function handleStreams(request, env) {
     if (request.method === "POST") {
       const body = await request.json();
       if (!Array.isArray(body.channels)) return json({ error: "channels が必要です" }, 400);
-      return json(await collect(env, 0, 0, body.channels), 200, 0);
+      return json(await collect(env, 0, 0, body.channels, body.mode), 200, 0);
     }
     const u = new URL(request.url);
     const from = Math.max(0, Number(u.searchParams.get("from") || 0));

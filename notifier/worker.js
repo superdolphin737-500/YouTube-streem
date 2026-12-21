@@ -64,17 +64,25 @@ function cleanChannels(list) {
   });
 }
 
-async function fetchBoard(env) {
+// mode "live": 配信の検知だけ（15分おき・軽い）／ "all": 動画・新曲も含めて全部（半日おき）
+async function fetchBoard(env, mode) {
   const merged = { live: [], upcoming: [], ended: [], songArchive: [], videoUpcoming: [], videos: [], newSongs: [], errors: [] };
   const seen = new Set();
   let okChunks = 0;
-  const channels = await getChannels(env);
+  let resolvedMap = {};
+  try { resolvedMap = JSON.parse((await env.NOTIFIED.get("resolved")) || "{}"); } catch (e) {}
+  const before = Object.keys(resolvedMap).length;
+  // 一度解決した @ハンドル は、チャンネルIDに置き換えて渡す（YouTubeへの問い合わせを1回減らせる）
+  const channels = (await getChannels(env)).map((e) => {
+    const id = e.handle && resolvedMap[e.handle.toLowerCase()];
+    return id ? { ...e, handle: undefined, id } : e;
+  });
   for (let from = 0; from < channels.length; from += CHUNK) {
     const res = await env.BOARD.fetch(
       new Request("https://board.local/api/streams", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ channels: channels.slice(from, from + CHUNK) }),
+        body: JSON.stringify({ channels: channels.slice(from, from + CHUNK), mode }),
       })
     );
     if (!res.ok) {
@@ -83,6 +91,7 @@ async function fetchBoard(env) {
     }
     const data = await res.json();
     okChunks++;
+    Object.assign(resolvedMap, data.resolved || {});
     for (const key of ["live", "upcoming", "ended", "songArchive", "videoUpcoming", "videos", "newSongs"]) {
       for (const item of data[key] || []) {
         const dedupKey = key + ":" + item.id;
@@ -94,11 +103,24 @@ async function fetchBoard(env) {
     merged.errors.push(...(data.errors || []));
   }
   if (okChunks === 0) throw new Error("配信予定ボードを取得できませんでした");
+  if (Object.keys(resolvedMap).length !== before) await env.NOTIFIED.put("resolved", JSON.stringify(resolvedMap));
   return merged;
 }
 
-async function run(env) {
-  const board = await fetchBoard(env);
+// 動画・新曲まわり（半日ごとに更新して保存。15分おきの更新ではこれを使い回す）
+const REST_KEYS = ["videoUpcoming", "videos", "newSongs"];
+
+async function run(env, full) {
+  let rest = null;
+  if (!full) {
+    try { rest = JSON.parse((await env.NOTIFIED.get("boardRest")) || "null"); } catch (e) {}
+  }
+  const board = await fetchBoard(env, rest ? "live" : "all");
+  if (rest) {
+    for (const k of REST_KEYS) board[k] = rest[k] || [];
+  } else {
+    await env.NOTIFIED.put("boardRest", JSON.stringify(Object.fromEntries(REST_KEYS.map((k) => [k, board[k]]))));
+  }
   const now = new Date().toISOString();
   const initialized = await env.NOTIFIED.get("initialized");
 
@@ -197,8 +219,17 @@ const ORIGINAL_RE = /\bMV\b|M\/V|ミュージックビデオ|music video|officia
 const REL_TTL = 8 * 24 * 3600; // 7日表示＋余裕
 
 async function runReleases(env) {
-  const board = await fetchBoard(env);
+  const board = await fetchBoard(env, "all");
   const now = new Date().toISOString();
+  // 動画・新曲まわりを保存し、ページ用スナップショットにも反映する
+  await env.NOTIFIED.put("boardRest", JSON.stringify(Object.fromEntries(REST_KEYS.map((k) => [k, board[k]]))));
+  try {
+    const snap = JSON.parse((await env.NOTIFIED.get("board")) || "null");
+    if (snap) {
+      for (const k of REST_KEYS) snap[k] = board[k];
+      await env.NOTIFIED.put("board", JSON.stringify(snap));
+    }
+  } catch (e) {}
   const initialized = await env.NOTIFIED.get("rel_initialized");
   const items = board.newSongs
     .map((v) => ({
@@ -279,7 +310,7 @@ export default {
         try {
           const list = cleanChannels(await request.json());
           await env.NOTIFIED.put("channels", JSON.stringify(list));
-          ctx.waitUntil(run(env).catch((e) => console.log("run error", String(e.message || e)))); // 保存したらすぐ取り直す
+          ctx.waitUntil(run(env, true).catch((e) => console.log("run error", String(e.message || e)))); // 保存したら全部取り直す
           return new Response(JSON.stringify({ ok: true, count: list.length }), { headers: { "content-type": "application/json", ...CORS } });
         } catch (e) {
           return new Response(JSON.stringify({ error: String(e.message || e) }), { status: 400, headers: { "content-type": "application/json", ...CORS } });
