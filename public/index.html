@@ -197,7 +197,8 @@ async function fetchLive() {
   merged.videos.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
   merged.ended.sort((a, b) => new Date(b.actualEnd) - new Date(a.actualEnd));
   if (results.every((r) => r.status === "rejected")) {
-    throw new Error(merged.errors[0]?.message || "取得に失敗しました");
+    const m = merged.errors[0]?.message || "取得に失敗しました";
+    throw new Error(/quota/i.test(m) ? "YouTubeの1日の取得上限に達しました。日本時間の17:00ごろにリセットされます。" : m);
   }
   return merged;
 }
@@ -300,8 +301,13 @@ function render() {
     }
 
     if (data.errors.length) {
-      html += sec("errors", "取得できなかったチャンネル", "",
-        data.errors.map((e) => `<div class="err bad">${esc(e.channel)}：${esc(e.message)}</div>`).join(""));
+      const isQuota = (e) => /quota/i.test(e.message || "");
+      const q = data.errors.filter(isQuota);
+      const rest = data.errors.filter((e) => !isQuota(e));
+      let inner = "";
+      if (q.length) inner += `<div class="err bad">YouTubeの1日の取得上限に達しました。日本時間の17:00ごろにリセットされます（${q.length}件）。</div>`;
+      inner += rest.map((e) => `<div class="err bad">${esc(e.channel)}：${esc(e.message)}</div>`).join("");
+      html += sec("errors", "取得できなかったチャンネル", "", inner);
     }
 
     main.innerHTML = html;
